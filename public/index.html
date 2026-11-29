@@ -1,0 +1,1013 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080c1c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%233a4160' stroke='%23ff9a45' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+/* Page reset. The claude.ai artifact build (npm run artifact) drops this head: the artifact viewer supplies the same reset. */
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;font:14px/1.45 system-ui,sans-serif}
+img{max-width:100%}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<!-- game:start -->
+<title>Crater</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: phone-first stack (rock field, exchange strip, tabbed ops console); two columns from 860px. Deliberately single dark theme: deep space. */
+:root{
+  --void:#080c1c;
+  --hull:#121933;
+  --hull-2:#19213f;
+  --line:#28325a;
+  --ink:#e7eaf6;
+  --dim:#8d95bb;
+  --flare:#ff9a45;      /* thruster orange, the one accent */
+  --flare-ink:#1a0e02;
+  --gold:#ffd25e;
+  --good:#6fe0a8;
+  --bad:#ff7b8a;
+  --dm:#c8b6ff;
+  --display:"Chakra Petch","Segoe UI",system-ui,sans-serif;
+  --body:"IBM Plex Sans",system-ui,-apple-system,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{background:var(--void);color:var(--ink)}
+body{font-family:var(--body);font-size:14px;line-height:1.45;-webkit-tap-highlight-color:transparent}
+.app{max-width:1120px;margin:0 auto;padding-block:14px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,.field:focus-visible{outline:2px solid var(--flare);outline-offset:2px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:11;background:var(--void)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;gap:8px;align-items:center;min-width:0}
+.mark{width:20px;height:20px;flex:none;border-radius:50%;background:radial-gradient(circle at 35% 30%,#9aa3c4,#3a4160 55%,#161b31);box-shadow:0 0 0 2px var(--void),0 0 0 3px var(--flare)}
+h1{font-family:var(--display);font-weight:700;font-size:.95rem;letter-spacing:.08em;text-transform:uppercase;margin:0;line-height:1;white-space:nowrap}
+.sub{margin:0;color:var(--dim);font-size:.72rem;font-family:var(--mono);white-space:nowrap}
+.lbl{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+/* Ledger: fixed-height sticky bar. Credits grow rightward into reserved space; KPIs sit in a fixed-width column so nothing reflows. */
+.ledger{position:sticky;top:env(safe-area-inset-top,0px);z-index:10;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--hull);box-shadow:0 8px 24px rgba(4,6,16,.55)}
+.money{min-width:0}
+.crline{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+.cr{font-family:var(--display);font-weight:700;font-size:2.1rem;line-height:1.05;font-variant-numeric:tabular-nums;color:var(--flare)}
+.unit{font-family:var(--mono);font-size:.8rem;color:var(--dim)}
+.income{font-family:var(--mono);font-size:.8rem;color:var(--good);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpis{margin:0;display:grid;gap:3px;width:10.5rem}
+.kpis div{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.kpis dt{font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);white-space:nowrap}
+.kpis dd{margin:0;font-family:var(--mono);font-size:.8rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+#kDm{color:var(--dm)}
+
+.main{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media (min-width:860px){.main{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:start}.left{position:sticky;top:calc(env(safe-area-inset-top,0px) + 96px)}}
+.left,.right{display:flex;flex-direction:column;gap:12px;min-width:0}
+
+.field{position:relative;width:100%;aspect-ratio:5/4;max-height:62vh;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#050816;touch-action:manipulation;user-select:none;-webkit-user-select:none;cursor:crosshair}
+@media (min-width:860px){.field{aspect-ratio:1/1}}
+.field canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;pointer-events:none;font-size:.75rem}
+.tl{top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px}
+.tr{top:10px;right:10px;font-family:var(--mono);background:rgba(8,12,28,.72);padding:3px 8px;border-radius:6px;border:1px solid var(--line)}
+.tr b{color:var(--ink);font-weight:600}
+.tag{font-family:var(--mono);background:rgba(8,12,28,.72);padding:3px 8px;border-radius:6px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+.tag b{color:var(--ink);font-weight:600}
+.chips{position:absolute;top:44px;left:0;right:0;display:flex;justify-content:center;gap:6px;flex-wrap:wrap;pointer-events:none}
+.chip{font-family:var(--display);font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:.74rem;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.chip.boost{background:var(--flare);color:var(--flare-ink)}
+.chip.frenzy{background:var(--gold);color:#241800}
+.bottom{left:10px;right:10px;bottom:10px}
+.massrow{display:flex;justify-content:space-between;gap:8px;color:var(--dim);font-family:var(--mono);font-size:.72rem;margin-bottom:4px;text-shadow:0 1px 2px #000}
+.bar{height:5px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden}
+.bar i{display:block;height:100%;width:100%;background:var(--flare);transform-origin:left;transition:transform .15s linear}
+.hint{position:absolute;left:0;right:0;bottom:44px;text-align:center;pointer-events:none;color:var(--ink);font-family:var(--display);letter-spacing:.12em;text-transform:uppercase;font-size:.8rem;opacity:.85;animation:breathe 2.4s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.4}}
+
+.market{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--hull);overflow:hidden}
+.mhead{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.mhead .auto{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) 6.5rem;gap:8px;align-items:center;padding:7px 12px}
+.mrow .btn{width:100%}
+.mrow+.mrow{border-top:1px solid var(--line)}
+.ore{display:flex;align-items:center;gap:8px;min-width:0}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.ore span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.held{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.px{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.8rem}
+.up{color:var(--good)} .dn{color:var(--bad)}
+.btn{border:1px solid var(--line);background:var(--hull-2);border-radius:8px;padding:7px 12px;font-weight:600;font-size:.82rem;transition:background .12s,border-color .12s,transform .06s}
+.btn:hover:not(:disabled){border-color:var(--flare)}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn.hot{background:rgba(255,154,69,.14);color:var(--flare);border-color:var(--flare)}
+.btn.primary,.btn.primary.hot{background:var(--flare);color:var(--flare-ink);border-color:var(--flare)}
+.btn.dmb.hot{background:rgba(200,182,255,.14);border-color:var(--dm);color:var(--dm)}
+#warpBtn.hot{background:var(--dm);color:#160f33}
+.btn.sm{padding:4px 10px;font-size:.76rem}
+.auto{font-size:.7rem;color:var(--dim);font-family:var(--mono)}
+
+.tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;padding:4px;margin-top:6px;border:1px solid var(--line);border-radius:12px;background:var(--hull)}
+.tab{border:0;background:transparent;border-radius:8px;padding:9px 2px;font-family:var(--display);font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:.76rem;color:var(--dim);position:relative;min-width:0}
+.tab[aria-selected="true"]{background:var(--hull-2);color:var(--ink);box-shadow:inset 0 -2px 0 var(--flare)}
+.tab:focus-visible{outline:2px solid var(--flare);outline-offset:-2px}
+.badge{position:absolute;top:-7px;right:-3px;z-index:1;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--flare);color:var(--flare-ink);font-family:var(--mono);font-size:.62rem;line-height:15px;letter-spacing:0}
+.panel{display:flex;flex-direction:column;gap:8px}
+.phead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.phead p{margin:0;color:var(--dim);font-size:.8rem}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:5px 10px;font-family:var(--mono);font-size:.78rem;color:var(--dim)}
+.seg button[aria-pressed="true"]{background:var(--hull-2);color:var(--flare)}
+.row{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--hull)}
+.row.locked{opacity:.5}
+.row.done{opacity:.6}
+.ico{width:48px;height:52px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:var(--hull-2);color:var(--ink)}
+.ico svg{width:28px;height:28px}
+.ico b{font-family:var(--mono);font-size:.74rem;font-weight:600;font-variant-numeric:tabular-nums;line-height:1}
+.rname{font-weight:600}
+.rdesc{color:var(--dim);font-size:.78rem}
+.rout{font-family:var(--mono);font-size:.74rem;color:#c3c9e6;margin-top:1px}
+.flav{font-size:.72rem;margin-top:1px}
+.eff{color:#c3c9e6;font-size:.8rem}
+.ms{display:flex;align-items:center;gap:6px;margin-top:5px;font-family:var(--mono);font-size:.68rem;color:var(--dim)}
+.ms .bar{flex:1;height:3px}
+.ms .bar i{background:var(--gold)}
+.buy{width:112px;flex:none;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:1px;line-height:1.2}
+.buy small{font-family:var(--mono);font-weight:400;font-size:.7rem;opacity:.85}
+.tic{font-family:var(--mono);font-size:.7rem;color:var(--dim)}
+.swatch{width:40px;height:40px;border-radius:50%;flex:none}
+.empty{padding:18px;text-align:center;color:var(--dim);border:1px dashed var(--line);border-radius:12px}
+.card{padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--hull);display:flex;flex-direction:column;gap:10px}
+.card h2{font-family:var(--display);font-size:1.05rem;letter-spacing:.05em;text-transform:uppercase;margin:0}
+.card h2 small{font-family:var(--mono);font-size:.74rem;color:var(--dim);letter-spacing:0;text-transform:none;font-weight:400;margin-left:6px}
+.card p{margin:0;color:var(--dim);max-width:62ch}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px}
+.stats div{display:flex;flex-direction:column;min-width:0}
+.stats b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600;font-size:1rem}
+.dmc{color:var(--dm)}
+.danger{color:var(--bad);background:transparent}
+.job{border-color:var(--flare)}
+.jobbar{height:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px}
+.tile{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--hull-2);display:flex;flex-direction:column;gap:2px;min-width:0}
+.tile b{font-size:.8rem;font-weight:600}
+.tile span{font-size:.72rem;color:var(--dim)}
+.tile.no{background:transparent;opacity:.55}
+.tile.no b{color:var(--dim)}
+.relics{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}
+.relic{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;padding:10px 6px;border:1px solid var(--line);border-radius:10px;background:var(--hull-2);min-width:0}
+.relic svg{width:40px;height:40px}
+.relic b{font-size:.76rem;font-weight:600}
+.relic span{font-size:.68rem;color:var(--dim)}
+.relic.no{background:transparent}
+.relic.no svg{opacity:.25}
+
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);max-width:min(440px,calc(100vw - 32px));background:var(--hull-2);border:1px solid var(--flare);color:var(--ink);padding:10px 14px;border-radius:10px;font-size:.85rem;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:20;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.gold{border-color:var(--gold)}
+.toast.dm{border-color:var(--dm)}
+@media (max-width:420px){.mrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 6rem}.mrow .held{display:none}.cr{font-size:1.75rem}.kpis{width:8.9rem}.ledger{padding:9px 12px;gap:10px}.tab{font-size:.66rem;letter-spacing:.02em}.row{grid-template-columns:44px minmax(0,1fr) auto;gap:10px;padding:9px 10px}.ico{width:44px}.buy{width:98px}}
+@media (prefers-reduced-motion:reduce){.hint{animation:none}.bar i,.toast,.btn{transition:none}}
+</style>
+
+<div class="app">
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true"></span><h1>Crater</h1></div>
+    <p class="sub">Claim <span id="claim">C-0001</span> · run <span id="runNo">1</span></p>
+  </header>
+  <div class="ledger" role="group" aria-label="Your finances">
+    <div class="money">
+      <div class="crline"><span class="cr" id="cr">0</span><span class="unit">cr</span></div>
+      <div class="income" id="crs">+0 cr/s at spot</div>
+    </div>
+    <dl class="kpis">
+      <div><dt>Mining</dt><dd id="kRate">0 t/s</dd></div>
+      <div><dt>Dark matter</dt><dd id="kDm">none yet</dd></div>
+      <div><dt>Unsold ore</dt><dd id="kOre">0 cr</dd></div>
+    </dl>
+  </div>
+
+  <div class="main">
+    <section class="left">
+      <div class="field" id="field" tabindex="0" role="button" aria-label="Mine the asteroid (Space or Enter)">
+        <canvas id="cv"></canvas>
+        <div class="hud tl"><span class="tag" id="rockTag"><b>C-type</b> · rock #1</span></div>
+        
+        <div class="chips"><span class="chip boost" id="boost" hidden>Comet tail ×3 · <span id="boostT">30</span>s</span><span class="chip frenzy" id="frenzy" hidden>Mother lode · taps ×10 · <span id="frenzyT">15</span>s</span></div>
+        <div class="hint" id="hint">Tap the rock to mine</div>
+        <div class="hud bottom">
+          <div class="massrow"><span id="whereTag">Main Belt · 2.7 AU</span><span id="massTxt">60 t</span></div>
+          <div class="bar"><i id="massBar"></i></div>
+        </div>
+      </div>
+      <div class="market">
+        <div class="mhead"><span class="lbl">Ceres Exchange</span><span class="auto" id="autoTxt">manual sale</span><button class="btn sm" id="sellAll" data-act="sellall">Sell all</button></div>
+        <div id="mrows"></div>
+      </div>
+    </section>
+
+    <section class="right">
+      <nav class="tabs" role="tablist" aria-label="Operations">
+        <button class="tab" role="tab" data-tab="fleet" aria-selected="true">Fleet</button>
+        <button class="tab" role="tab" data-tab="upg" aria-selected="false">Tech<span class="badge" id="bd-upg" hidden></span></button>
+        <button class="tab" role="tab" data-tab="sec" aria-selected="false">Survey<span class="badge" id="bd-sec" hidden></span></button>
+        <button class="tab" role="tab" data-tab="jobs" aria-selected="false">Jobs<span class="badge" id="bd-jobs" hidden></span></button>
+        <button class="tab" role="tab" data-tab="warp" aria-selected="false">Warp<span class="badge" id="bd-warp" hidden></span></button>
+        <button class="tab" role="tab" data-tab="log" aria-selected="false">Log</button>
+      </nav>
+
+      <div class="panel" id="p-fleet">
+        <div class="phead"><p>Ships mine the rock you're on. Every milestone doubles that ship's output.</p>
+          <div class="seg" role="group" aria-label="Buy amount">
+            <button data-mode="1" aria-pressed="true">×1</button><button data-mode="10" aria-pressed="false">×10</button><button data-mode="ms" aria-pressed="false">Next ★</button><button data-mode="max" aria-pressed="false">Max</button>
+          </div>
+        </div>
+        <div class="panel" id="fleet"></div>
+      </div>
+      <div class="panel" id="p-upg" hidden>
+        <div class="phead"><p id="upgHead">One-time research.</p></div>
+        <div class="panel" id="upgs"></div>
+      </div>
+      <div class="panel" id="p-sec" hidden>
+        <div class="phead"><p>Farther classes yield fewer tonnes but sell for far more.</p></div>
+        <div class="panel" id="secs"></div>
+      </div>
+      <div class="panel" id="p-jobs" hidden>
+        <div class="phead"><p>Stations pay well over spot for on-time deliveries. One contract at a time.</p></div>
+        <div class="panel" id="jobs"></div>
+      </div>
+      <div class="panel" id="p-warp" hidden>
+        <div class="card">
+          <h2>Warp jump</h2>
+          <p>Leave this system and start a fresh run. You arrive with <span class="dmc">dark matter</span> based on every credit you've ever earned: each unit adds +1% to all output for good, and you can spend it in the lab below. Achievements, relics and lab upgrades stay with you.</p>
+          <div class="stats">
+            <div><span class="lbl">Dark matter earned</span><b class="dmc" id="wDm">0</b></div>
+            <div><span class="lbl">Unspent</span><b class="dmc" id="wFree">0</b></div>
+            <div><span class="lbl">Passive bonus</span><b id="wBonus">+0%</b></div>
+            <div><span class="lbl">Jump now for</span><b class="dmc" id="wGain">—</b></div>
+          </div>
+          <p class="tic" id="wNext"></p>
+          <button class="btn dmb" id="warpBtn" data-act="warp" disabled>Jump</button>
+        </div>
+        <div class="card">
+          <h2>Dark matter lab</h2>
+          <p>Permanent upgrades. Spending dark matter here doesn't lower your passive bonus.</p>
+          <div class="panel" id="lab"></div>
+        </div>
+      </div>
+      <div class="panel" id="p-log" hidden>
+        <div class="card">
+          <h2>Logbook</h2>
+          <div class="stats">
+            <div><span class="lbl">Lifetime credits</span><b id="sLife">0</b></div>
+            <div><span class="lbl">This run</span><b id="sRun">0</b></div>
+            <div><span class="lbl">Rocks fractured</span><b id="sBroken">0</b></div>
+            <div><span class="lbl">Taps</span><b id="sTaps">0</b></div>
+            <div><span class="lbl">Comets caught</span><b id="sComets">0</b></div>
+            <div><span class="lbl">Contracts filled</span><b id="sJobs">0</b></div>
+          </div>
+        </div>
+        <div class="card"><h2>Relics <small id="relicCount">0 / 12</small></h2><p>Rare finds inside fractured rocks and contract rewards. Deeper classes hide rarer ones.</p><div class="relics" id="relics"></div></div>
+        <div class="card"><h2>Achievements <small id="achCount">0</small></h2><p>Each one adds +1% to all output, for good.</p><div class="grid" id="achs"></div></div>
+        <div class="card">
+          <p><span id="saveTxt">Connecting to your save…</span> <span id="offTxt"></span></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="signin" id="pbIn" hidden>Sign in with Google</button><button class="btn" data-act="signout" id="pbOut" hidden>Sign out</button><button class="btn danger" data-act="reset">Erase save</button></div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+(function(){
+const SUF=['','K','M','B','T','Qa','Qi','Sx','Sp','Oc','No','Dc','UDc','DDc','TDc','QaDc'];
+function fmt(n){n=Math.max(0,n||0);if(n<1e3)return n<100?String(Math.round(n*10)/10):String(Math.floor(n));
+  const i=Math.floor(Math.log10(n)/3);if(i>=SUF.length)return n.toExponential(2).replace('+','');const v=n/Math.pow(10,3*i);
+  return (v<10?v.toFixed(2):v<100?v.toFixed(1):String(Math.floor(v)))+SUF[i]}
+function dur(s){s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?`${h}h ${m}m`:m?`${m}m ${String(x).padStart(2,'0')}s`:`${x}s`}
+/* ================= content ================= */
+const SECTORS=[
+  {id:'c',name:'C-type',kind:'Carbonaceous',where:'Main Belt',au:2.7,ore:'Water ice',price:1,yield:1,cost:0,color:'#7fd3ff',rock:['#232838','#4b5268']},
+  {id:'s',name:'S-type',kind:'Silicaceous',where:'Inner Belt',au:2.2,ore:'Nickel-iron',price:6,yield:.6,cost:5e3,color:'#e0a96d',rock:['#3b2f26','#7a6150']},
+  {id:'m',name:'M-type',kind:'Metallic',where:'Near 16 Psyche',au:2.9,ore:'Platinum group',price:40,yield:.35,cost:2.5e5,color:'#d4dcff',rock:['#33373f','#9aa1ad'],metal:1},
+  {id:'t',name:'D-type',kind:'Jupiter Trojan',where:'Jupiter L4',au:5.2,ore:'Iridium',price:300,yield:.2,cost:2e7,color:'#ff86b0',rock:['#251b26','#5c3f55'],planet:'jupiter'},
+  {id:'ce',name:'Centaur',kind:'Icy-rocky',where:'Near Chariklo',au:15.8,ore:'Tholins',price:2500,yield:.12,cost:2e9,color:'#ff7a4a',rock:['#3a1d16','#8a4a35'],planet:'ringed',ice:.35},
+  {id:'k',name:'Kuiper object',kind:'Classical KBO',where:'Kuiper Belt',au:43,ore:'Helium-3',price:2e4,yield:.07,cost:2e11,color:'#9effd9',rock:['#2c3540','#8fa3b5'],ice:.8,planet:'pluto'},
+  {id:'o',name:'Oort nucleus',kind:'Comet nucleus',where:'Inner Oort Cloud',au:2000,ore:'Deuterium ice',price:1.8e5,yield:.04,cost:3e13,color:'#b9a8ff',rock:['#1d2233','#5d6a8a'],ice:1.2},
+  {id:'x',name:'Interstellar',kind:'ʻOumuamua-class',where:'Hyperbolic orbit',au:9000,ore:'Strange matter',price:2e6,yield:.025,cost:5e15,color:'#ffe36e',rock:['#2a201a','#8a6a4a'],elong:2.4,galaxy:1},
+];
+const SEC=Object.fromEntries(SECTORS.map(s=>[s.id,s]));
+const P=[
+  {id:'drone',name:'Survey drone',desc:'Pecks regolith off the surface.',base:.25,cost:15},
+  {id:'laser',name:'Laser drill rig',desc:'Ablates rock into a vapour plume you can bag.',base:2,cost:140},
+  {id:'hauler',name:'Hauler swarm',desc:'Hundreds of grabbers ferrying boulders.',base:13,cost:1600},
+  {id:'barge',name:'Mining barge',desc:'Crewed ship with a 40 m bucket wheel.',base:80,cost:2e4},
+  {id:'coretap',name:'Core tap',desc:'Bores to the centre and siphons molten metal.',base:500,cost:2.6e5},
+  {id:'fusion',name:'Fusion excavator',desc:'Melts a crater a kilometre wide per shift.',base:3200,cost:3.5e6},
+  {id:'net',name:'Mass driver net',desc:'Catapults whole boulders to the refinery.',base:2.1e4,cost:5e7},
+  {id:'forge',name:'Replicator forge',desc:'Builds more of itself out of the rock it eats.',base:1.4e5,cost:8e8},
+  {id:'lance',name:'Antimatter lance',desc:'A positron beam that unzips crystal lattices.',base:9.5e5,cost:1.4e10},
+  {id:'tidal',name:'Tidal shear rig',desc:'Paired masses that stretch a rock until it tears.',base:6.5e6,cost:2.6e11},
+  {id:'cracker',name:'Planet cracker',desc:'A warship-sized hull built to split moons.',base:4.5e7,cost:5e12},
+  {id:'dyson',name:'Dyson mining shell',desc:'Stellar-powered beams aimed from orbit around the sun.',base:3.2e8,cost:1e14},
+];
+const RN={
+  drone:['Swarm firmware','Swarm consensus','Ion thrusters','Hive mind','Nanite bristles'],
+  laser:['Phased emitters','Femtosecond pulses','Free-electron lasers','X-ray lasing','Coherent fusion beam'],
+  hauler:['Hauler autopilot','Magnetic grapples','Bulk cargo nets','Formation flying','Fold-space holds'],
+  barge:['Barge reactors','Bucket-wheel teeth','Crew bonuses','Twin-hull barges','Flagship refits'],
+  coretap:['Seismic mapping','Thermal lance','Magma pumps','Core siphons','Mantle drains'],
+  fusion:['Plasma containment','Tokamak cutters','Muon catalysis','Inertial fusion','Stellarator array'],
+  net:['Carbon tethers','Railgun coils','Catch basins','Orbital slingshots','Momentum banks'],
+  forge:['Seed factories','Von Neumann code','Error-correcting genome','Exponential mandate','Grey goo protocol'],
+  lance:['Penning traps','Positron mirrors','Antiproton farms','Annihilation focus','Zero-loss storage'],
+  tidal:['Roche calculators','Tidal amplifiers','Resonant orbits','Shear harmonics','Spaghettifiers'],
+  cracker:['Core charges','Shockwave lenses','Planetary sonar','Mantle splitters','Crust peelers'],
+  dyson:['Statite panels','Light-sail swarms','Stellar lifting','Matrioshka layers','Kardashev permit'],
+};
+const RTH=[1,10,25,50,100], RCM=[8,50,400,4e3,6e4];
+const MS=[25,50,100,150,200,300,400,500,600,700,800,900,1000];
+
+const cnt=id=>S.prod[id]||0;
+const has=id=>!!S.upg[id];
+const lvl=id=>S.lab[id]||0;
+
+const GEN=[
+  {id:'tap1',name:'Tungsten drill head',desc:'Taps mine ×2.',cost:50,req:()=>true},
+  {id:'freight',name:'Freight contract',desc:'Ore sells itself every second at 85% of spot price.',cost:2e3,req:()=>S.earned>=400},
+  {id:'res1',name:'Resonance drill',desc:'Each tap also mines 3% of your fleet’s output per second.',cost:3e3,req:()=>cnt('laser')>=1},
+  {id:'tractor',name:'Gravity tractor',desc:'Fracture salvage ×5.',cost:1e4,req:()=>S.broken>=3},
+  {id:'tap2',name:'Diamond-coated bits',desc:'Taps mine ×3.',cost:2e4,req:()=>S.taps>=150},
+  {id:'seat',name:'Exchange seat',desc:'+20% on every sale.',cost:2.5e4,sale:.2,req:()=>S.earned>=5e3},
+  {id:'tracker',name:'Comet tracker',desc:'Comets pass twice as often.',cost:5e4,req:()=>S.earned>=2e4},
+  {id:'vein',name:'Lode scanner',desc:'Rich veins show up twice as often.',cost:2e5,req:()=>S.earned>=5e4},
+  {id:'survey1',name:'Deep radar survey',desc:'Every asteroid class yields +25%.',cost:2e5,yb:.25,req:()=>S.unlocked.s},
+  {id:'g1',name:'Fleet AI',desc:'All output ×1.5.',cost:1e6,mult:1.5,req:()=>S.earned>=2e5},
+  {id:'res2',name:'Harmonic drill',desc:'Taps mine another 5% of fleet output.',cost:5e6,req:()=>has('res1')&&S.taps>=400},
+  {id:'bonded',name:'Bonded freight',desc:'Auto-sales get the full spot price.',cost:5e6,req:()=>has('freight')&&S.earned>=1e6},
+  {id:'tap3',name:'Shaped charges',desc:'Taps mine ×4.',cost:5e7,req:()=>S.taps>=600},
+  {id:'g2',name:'Quantum assay',desc:'All output ×2.',cost:5e8,mult:2,req:()=>S.earned>=1e8},
+  {id:'futures',name:'Futures desk',desc:'+30% on every sale.',cost:5e8,sale:.3,req:()=>S.earned>=1e8},
+  {id:'survey2',name:'Neutrino tomography',desc:'Every asteroid class yields +50%.',cost:2e10,yb:.5,req:()=>S.unlocked.t},
+  {id:'res3',name:'Standing-wave drill',desc:'Taps mine another 10% of fleet output.',cost:5e10,req:()=>has('res2')&&S.taps>=1500},
+  {id:'g3',name:'Swarm logistics',desc:'All output ×2.',cost:1e12,mult:2,req:()=>S.earned>=2e11},
+  {id:'cartel',name:'Belt cartel',desc:'+50% on every sale.',cost:5e13,sale:.5,req:()=>S.earned>=1e13},
+  {id:'survey3',name:'Gravimetric atlas',desc:'Every asteroid class yields +100%.',cost:2e15,yb:1,req:()=>S.unlocked.k},
+  {id:'g4',name:'Predictive geology',desc:'All output ×3.',cost:5e15,mult:3,req:()=>S.earned>=1e15},
+  {id:'g5',name:'Causal mining',desc:'All output ×3.',cost:1e20,mult:3,req:()=>S.earned>=2e19},
+  {id:'g6',name:'Vacuum harvest',desc:'All output ×5.',cost:1e25,mult:5,req:()=>S.earned>=2e24},
+];
+const RES=[];P.forEach(p=>RTH.forEach((n,k)=>RES.push({id:p.id+k,name:RN[p.id][k],desc:`${p.name}s ×2. Needs ${n} owned.`,cost:p.cost*RCM[k],target:p.id,req:()=>cnt(p.id)>=n})));
+const U=GEN.concat(RES);
+const UBY=Object.fromEntries(U.map(u=>[u.id,u]));
+
+const RELICS=[
+  {id:'sphere',name:'Glass sphere',desc:'+10% all output',fx:{out:.1},min:0,col:'#9fe7ff'},
+  {id:'spiral',name:'Spiral fossil',desc:'Taps ×1.5',fx:{tap:.5},min:0,col:'#e8c89a'},
+  {id:'ringing',name:'Ringing meteorite',desc:'Fracture salvage ×2',fx:{frac:1},min:1,col:'#c9cfdb'},
+  {id:'seed',name:'Frozen seed vault',desc:'Offline mining +15%',fx:{off:.15},min:1,col:'#a8ffcb'},
+  {id:'map',name:'Star map fragment',desc:'Comets 25% more often',fx:{comet:.25},min:1,col:'#ffd27a'},
+  {id:'crystal',name:'Singing crystal',desc:'+15% on every sale',fx:{sale:.15},min:2,col:'#d0b8ff'},
+  {id:'monolith',name:'Monolith shard',desc:'+20% all output',fx:{out:.2},min:2,col:'#8a95bb'},
+  {id:'beetle',name:'Clockwork beetle',desc:'Rich veins twice as often',fx:{vein:1},min:3,col:'#ffb36b'},
+  {id:'moonlet',name:'Hollow moonlet',desc:'Rocks 25% lighter',fx:{mass:.25},min:3,col:'#e6e6f0'},
+  {id:'dot',name:'Pale blue dot',desc:'+10% dark matter',fx:{dm:.1},min:4,col:'#7fb8ff'},
+  {id:'probe',name:'Silent probe',desc:'+40% all output',fx:{out:.4},min:5,col:'#ff86b0'},
+  {id:'attractor',name:'Strange attractor',desc:'+20% dark matter',fx:{dm:.2},min:7,col:'#ffe36e'},
+];
+const LAB=[
+  {id:'engines',name:'Dark engines',desc:l=>`All output ×1.25 per level. Now ×${fmt(Math.pow(1.25,l))}.`,max:20,cost:l=>Math.ceil(10*Math.pow(1.6,l))},
+  {id:'charter',name:'Charter freight',desc:()=>'Start every run with Freight contract and Exchange seat.',max:1,cost:()=>12},
+  {id:'seed',name:'Seed capital',desc:l=>`Start every run with credits. Now ${fmt(seedCr(l))} cr, next ${fmt(seedCr(l+1))} cr.`,max:8,cost:l=>Math.ceil(5*Math.pow(2.2,l))},
+  {id:'gauntlet',name:'Kinetic gauntlet',desc:l=>`Taps ×2 per level. Now ×${Math.pow(2,l)}.`,max:6,cost:l=>Math.ceil(4*Math.pow(2,l))},
+  {id:'insider',name:'Insider desk',desc:l=>`+15% on every sale per level. Now +${15*l}%.`,max:6,cost:l=>Math.ceil(6*Math.pow(2,l))},
+  {id:'lure',name:'Comet lure',desc:l=>`Comets come 30% more often per level. Now +${30*l}%.`,max:4,cost:l=>Math.ceil(8*Math.pow(2,l))},
+  {id:'night',name:'Night shift',desc:l=>`Offline mining +12.5% and +4 h cap per level. Now ${Math.round(offRate(l)*100)}% for ${8+4*l} h.`,max:4,cost:l=>Math.ceil(8*Math.pow(2.5,l))},
+  {id:'seeker',name:'Lode seeker',desc:l=>`Rich veins 50% more often and frenzies 5 s longer per level.`,max:3,cost:l=>Math.ceil(10*Math.pow(2,l))},
+  {id:'sense',name:'Relic sense',desc:l=>`Relics turn up 1.5× as often per level.`,max:3,cost:l=>Math.ceil(20*Math.pow(2.5,l))},
+  {id:'claims',name:'Standing claims',desc:()=>'Keep every asteroid class you’ve claimed when you warp.',max:1,cost:()=>60},
+  {id:'harmonic',name:'Harmonic milestones',desc:()=>'Fleet milestones give ×3 instead of ×2.',max:1,cost:()=>400},
+];
+const seedCr=l=>l?50*Math.pow(12,l):0;
+const offRate=l=>.5+.125*l;
+const CLIENTS=['Vesta Station','Ceres Shipyards','Tycho Habitat','Ganymede Hydroponics','Mars Terraforming Authority','Titan Refinery','Europa Deep Lab','Callisto Freeport','Hygiea Mint','Pallas Observatory','Psyche Foundry','Triton Relay'];
+
+/* achievements (generated) */
+const ACH=[];
+P.forEach(p=>[1,50,200].forEach(n=>ACH.push({id:`own-${p.id}-${n}`,name:n===1?`First ${p.name.toLowerCase()}`:`${n} ${p.name.toLowerCase()}s`,desc:`Own ${n} at once.`,test:()=>cnt(p.id)>=n})));
+[[1e3,'Pocket change'],[1e6,'First million'],[1e9,'Belt billionaire'],[1e12,'Trillion-credit trade'],[1e15,'Quadrillionaire'],[1e18,'System GDP'],[1e21,'Galactic bank']].forEach(([v,n])=>ACH.push({id:'life'+v,name:n,desc:`Earn ${fmt(v)} cr in total.`,test:()=>S.life>=v}));
+SECTORS.slice(1).forEach(s=>ACH.push({id:'claim-'+s.id,name:`Claim: ${s.name}`,desc:`File a claim at ${s.where}.`,test:()=>!!S.unlocked[s.id]}));
+[[10,'Rubble maker'],[100,'Rock breaker'],[1000,'World eater']].forEach(([v,n])=>ACH.push({id:'rock'+v,name:n,desc:`Fracture ${v} rocks.`,test:()=>S.lifeBroken>=v}));
+[[100,'Sore thumb'],[1000,'Jackhammer'],[1e4,'Piston arm']].forEach(([v,n])=>ACH.push({id:'tap'+v,name:n,desc:`Tap ${fmt(v)} times.`,test:()=>S.lifeTaps>=v}));
+[[1,'First jump'],[5,'Frequent flyer'],[25,'Fold-space native']].forEach(([v,n])=>ACH.push({id:'warp'+v,name:n,desc:`Warp ${v} time${v>1?'s':''}.`,test:()=>S.warps>=v}));
+[[1,'Curious find'],[6,'Collector'],[12,'Museum piece']].forEach(([v,n])=>ACH.push({id:'relic'+v,name:n,desc:`Find ${v} relic${v>1?'s':''}.`,test:()=>relicN()>=v}));
+[[1,'Signed and sealed'],[10,'Reliable supplier'],[50,'Prime contractor']].forEach(([v,n])=>ACH.push({id:'job'+v,name:n,desc:`Fill ${v} contract${v>1?'s':''}.`,test:()=>S.jobsDone>=v}));
+[[1,'Snowball'],[25,'Comet chaser'],[100,'Halley’s heir']].forEach(([v,n])=>ACH.push({id:'comet'+v,name:n,desc:`Catch ${v} comet${v>1?'s':''}.`,test:()=>S.comets>=v}));
+
+const KEY='crater-v2', LEGACY=['belt-prospector-v2'], OLDKEY='belt-prospector-v1';
+const $=id=>document.getElementById(id);
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let cloud=null, cloudBusy=false, cloudDirty=false, lastCloud=Date.now(), syncing=true, loadedSavedAt=0;
+let S, rock, parts=[], floats=[], shards=[], rings=[], streams=[], comet=null, vein=null, nextComet=40, nextVein=30, autoAcc=0, pulse=0, shake=0, rockIn=1, lastSave=0, mode='1', tab='fleet', warpArm=0, resetArm=0, keys={}, achN=0, sprites=[], spriteKey='';
+
+/* ================= numbers ================= */
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ================= state ================= */
+const PERM=['dmTotal','dmFree','warps','life','legacyLife','lifeBroken','lifeTaps','ach','relics','lab','comets','jobsDone'];
+function fresh(keep){
+  const s={v:2,cr:0,ore:{},sector:'c',unlocked:{c:1},prod:{},upg:{},earned:0,broken:0,mass:60,massMax:60,boost:0,frenzy:0,taps:0,last:Date.now(),seed:(Math.random()*1e9)|0,
+    job:null,offers:[],offersAt:0,dmTotal:0,dmFree:0,warps:0,life:0,legacyLife:0,lifeBroken:0,lifeTaps:0,ach:{},relics:{},lab:{},comets:0,jobsDone:0};
+  for(const x of SECTORS)s.ore[x.id]=0;
+  if(keep){for(const k of PERM)if(keep[k]!=null)s[k]=keep[k];
+    const L=s.lab;
+    if(L.claims&&keep.unlocked)s.unlocked=Object.assign({c:1},keep.unlocked);
+    if(L.charter){s.upg.freight=1;s.upg.seat=1}
+    s.cr=seedCr(L.seed||0)}
+  return s}
+function migrate(o){
+  if(!o)return null;
+  if(o.v===2)return o;
+  const L=o.life||0, dm=Math.min(250,Math.floor(10*Math.cbrt(L/1e9)));
+  const s=fresh({dmTotal:dm,dmFree:dm,warps:o.warps||0,life:1e9*Math.pow(dm/10,3),legacyLife:L,lifeBroken:o.lifeBroken||0,lifeTaps:o.lifeTaps||0});
+  s.migrated=1;s.savedAt=o.savedAt||0;return s}
+function normalize(o){const s=Object.assign(fresh(),o||{});
+  s.ore=Object.assign(fresh().ore,(o&&o.ore)||{});s.unlocked=Object.assign({c:1},(o&&o.unlocked)||{});
+  for(const k of['prod','upg','ach','relics','lab'])s[k]=Object.assign({},(o&&o[k])||{});
+  if(!SEC[s.sector])s.sector='c';if(!Array.isArray(s.offers))s.offers=[];return s}
+function readKey(k){try{const t=localStorage.getItem(k);return t?JSON.parse(t):null}catch(e){return null}}
+function load(){return readKey(KEY)||LEGACY.map(readKey).find(Boolean)||migrate(readKey(OLDKEY))}
+function save(){lastSave=Date.now();S.savedAt=lastSave;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+
+/* ================= account save ================= */
+function saveTxt(t){const el=$('saveTxt');if(el)el.textContent=t}
+function endSync(){syncing=false;const h=$('hint');h.textContent='Tap the rock to mine';h.hidden=S.taps>4||S.life>0}
+function adopt(st){S=normalize(migrate(st));rock=makeRock(S.seed);const dt=(Date.now()-S.last)/1000;S.last=Date.now();if(dt>30)away(dt);afterLoad();save();ui(true)}
+/* Two save backends: the claude.ai artifact's private db, or the bee app's API (same page, served from apps.samjmerrick.com). */
+async function artifactStore(){
+  const db=await claude.use('db');const user=db&&await claude.use('user');const id=user&&await user.id();
+  if(!db||!id)throw{code:'no_identity'};
+  const ref=db.doc('data/users/'+id+'/save');
+  return{label:'your Claude account',get:async()=>{const s=await ref.get();return s.exists?JSON.parse(JSON.stringify(s.data())):null},set:b=>ref.set(b)}}
+/* On bee (apps.samjmerrick.com/crater/): PocketBase on the same origin, Google sign-in, one crater_saves record per person.
+   Local-first: signed out, the game saves in this browser only. The SDK is vendored and only loaded on bee. */
+let pb=null;
+async function pbClient(){if(!pb){const m=await import('./vendor/pocketbase.es.mjs');pb=new m.default('/')}return pb}
+async function pbAvailable(){try{const r=await fetch('/api/health',{cache:'no-store'});return r.ok}catch(e){return false}}
+function pbStore(c){
+  const col=c.collection('crater_saves');let recId=null;
+  const who=()=>c.authStore.record&&(c.authStore.record.email||c.authStore.record.id);
+  const wrap=e=>(e&&(e.status===401||e.status===403))?{code:'signed_out'}:(e&&e.status===400)?{code:'invalid_argument'}:{code:'unavailable'};
+  return{label:`your bee account (${who()})`,pb:true,
+    get:async()=>{try{const l=await col.getFullList();const r=l[0];if(!r)return null;recId=r.id;return{savedAt:r.savedAt,state:r.state}}catch(e){throw wrap(e)}},
+    set:async b=>{const body={savedAt:b.savedAt,version:b.v,state:b.state};
+      try{if(recId){await col.update(recId,body);return}
+        try{const r=await col.create(Object.assign({user:c.authStore.record.id},body));recId=r.id}
+        catch(e){const l=await col.getFullList();if(!l[0])throw e;recId=l[0].id;await col.update(recId,body)}}
+      catch(e){throw wrap(e)}}}}
+function showSignIn(on){const i=$('pbIn'),o=$('pbOut');if(i)i.hidden=!on;if(o)o.hidden=on||!(cloud&&cloud.pb)}
+function saveError(e){return e&&e.code==='no_identity'?'Sign in to Claude to save to your account. For now, progress is kept in this browser only.'
+  :e&&e.code==='signed_out'?'You’ve been signed out. Sign in again to keep syncing; until then progress is kept in this browser.'
+  :'Your account save couldn’t be loaded, so progress is kept in this browser only.'}
+async function attach(store,timedOut){
+  const d=await store.get();
+  if(d&&d.state&&(d.savedAt||0)>(S.savedAt||loadedSavedAt||0)){adopt(d.state);if(timedOut)toast('Your account save was restored.')}
+  cloud=store;endSync();saveTxt(`Progress saves to ${store.label}, privately.`);showSignIn(false);
+  if(!d||S.migrated||(d.savedAt||0)<(S.savedAt||0))cloudSave();
+}
+async function initCloud(){
+  let timedOut=false;
+  const timer=setTimeout(()=>{timedOut=true;endSync();saveTxt('Your account save can’t be reached yet, so progress is kept in this browser for now.')},10000);
+  try{
+    if(window.claude&&typeof window.claude.use==='function'){await attach(await artifactStore(),timedOut);clearTimeout(timer);return}
+    if(!(await pbAvailable())){clearTimeout(timer);endSync();saveTxt('Progress is kept in this browser.');return}
+    const c=await pbClient();
+    if(!c.authStore.isValid){clearTimeout(timer);endSync();saveTxt('Progress is kept in this browser. Sign in to keep it on bee and play on other devices.');showSignIn(true);return}
+    await attach(pbStore(c),timedOut);clearTimeout(timer);
+  }catch(e){clearTimeout(timer);endSync();saveTxt(saveError(e));if(e&&e.code==='signed_out')showSignIn(true)}
+}
+async function signIn(){
+  try{const c=await pbClient();await c.collection('users').authWithOAuth2({provider:'google'});await attach(pbStore(c),false);toast('Signed in. Your save now syncs to bee.')}
+  catch(e){saveTxt('Sign-in didn’t finish. Progress is still kept in this browser.');showSignIn(true)}
+}
+function signOut(){if(pb)pb.authStore.clear();cloud=null;showSignIn(true);saveTxt('Signed out. Progress is kept in this browser.')}
+async function cloudSave(){
+  if(!cloud)return;if(cloudBusy){cloudDirty=true;return}
+  cloudBusy=true;lastCloud=Date.now();S.savedAt=lastCloud;
+  try{await cloud.set({v:2,savedAt:S.savedAt,state:JSON.parse(JSON.stringify(S))});saveTxt(`Progress saves to ${cloud.label}, privately. Last saved `+new Date(S.savedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'.')}
+  catch(e){if(e&&e.code==='invalid_argument'){cloud=null;saveTxt('This save couldn’t be stored on your account, so progress is kept in this browser only.')}
+    else if(e&&e.code==='signed_out'){cloud=null;saveTxt(saveError(e));showSignIn(true)}
+    else saveTxt('Couldn’t reach your account save. Retrying shortly.')}
+  finally{cloudBusy=false;if(cloudDirty){cloudDirty=false;setTimeout(cloudSave,2000)}}
+}
+function cloudSoon(){lastCloud=Math.min(lastCloud,Date.now()-28000)}
+
+/* ================= economy ================= */
+const sec=()=>SEC[S.sector];
+const secIdx=()=>SECTORS.indexOf(sec());
+const relicN=()=>RELICS.filter(r=>S.relics[r.id]).length;
+function rfx(k){let v=0;for(const r of RELICS)if(S.relics[r.id]&&r.fx[k])v+=r.fx[k];return v}
+function msCount(c){let n=0;for(const m of MS)if(c>=m)n++;return n}
+function nextMs(c){for(const m of MS)if(m>c)return m;return null}
+function unitMult(id){let m=1;for(const u of RES)if(u.target===id&&has(u.id))m*=2;return m*Math.pow(lvl('harmonic')?3:2,msCount(cnt(id)))}
+function upgMult(){let m=1;for(const u of GEN)if(u.mult&&has(u.id))m*=u.mult;return m}
+function permMult(){return (1+.01*S.dmTotal)*(1+.01*achN)*(1+rfx('out'))*Math.pow(1.25,lvl('engines'))}
+function globalMult(noBoost){return upgMult()*permMult()*(!noBoost&&S.boost>0?3:1)}
+function yieldOf(s){let b=1;for(const u of GEN)if(u.yb&&has(u.id))b+=u.yb;return s.yield*b}
+function fleetBase(){let r=0;for(const p of P)r+=p.base*cnt(p.id)*unitMult(p.id);return r}
+function rate(noBoost,s){return fleetBase()*globalMult(noBoost)*yieldOf(s||sec())}
+function tapMult(){return (has('tap1')?2:1)*(has('tap2')?3:1)*(has('tap3')?4:1)*Math.pow(2,lvl('gauntlet'))*(1+rfx('tap'))}
+function resPct(){return (has('res1')?.03:0)+(has('res2')?.05:0)+(has('res3')?.1:0)}
+function tapAmt(noFrenzy){return (tapMult()*yieldOf(sec())*globalMult()+resPct()*rate())*(!noFrenzy&&S.frenzy>0?10:1)}
+function saleMult(){let m=1;for(const u of GEN)if(u.sale&&has(u.id))m+=u.sale;return m+rfx('sale')+.15*lvl('insider')}
+function marketF(id,t){const i=SECTORS.findIndex(s=>s.id===id);t=t==null?Date.now()/1000:t;return 1+.18*Math.sin(t/23+i*1.7)+.08*Math.sin(t/7.3+i*4.1)}
+function price(id,t){return SEC[id].price*marketF(id,t)*saleMult()}
+const freightCut=()=>has('bonded')?1:.85;
+function gain(v){S.cr+=v;S.earned+=v;S.life+=v}
+function sell(id,f){const a=S.ore[id];if(a<=0)return 0;const v=a*price(id)*(f||1);S.ore[id]=0;gain(v);return v}
+const unitCost=p=>p.cost*Math.pow(1.15,cnt(p.id));
+const costN=(p,n)=>unitCost(p)*(Math.pow(1.15,n)-1)/.15;
+const maxN=p=>Math.max(0,Math.floor(Math.log(S.cr*.15/unitCost(p)+1)/Math.log(1.15)));
+function buyCount(p){if(mode==='max')return Math.max(1,maxN(p));if(mode==='ms'){const m=nextMs(cnt(p.id));return m?m-cnt(p.id):1}return +mode}
+function dmTotalFor(life){return Math.floor(10*Math.cbrt(Math.max(0,life)/1e9)*(1+rfx('dm')))}
+function warpGain(){return Math.max(0,dmTotalFor(S.life)-S.dmTotal)}
+
+function mine(x){S.ore[S.sector]+=x;S.mass-=x;if(S.mass<=0)fracture()}
+function fracture(){
+  const bonus=(rate(true)*20+tapAmt(true)*10)*(has('tractor')?5:1)*(1+rfx('frac'));
+  S.ore[S.sector]+=bonus;S.broken++;S.lifeBroken++;
+  shatter();
+  toast(`Rock fractured. Salvage bonus: +${fmt(bonus)} t ${sec().ore.toLowerCase()}.`);
+  const pool=RELICS.filter(r=>!S.relics[r.id]&&r.min<=secIdx());
+  if(pool.length&&Math.random()<.025*Math.pow(1.5,lvl('sense')))findRelic(pool[Math.floor(Math.random()*pool.length)]);
+  newRock();
+}
+function findRelic(r){S.relics[r.id]=1;toast(`Relic found: ${r.name}. ${r.desc}, for good.`,'gold');burst(W/2,H/2,30,true,'#ffd25e');cloudSoon()}
+function newRock(){const i=secIdx();S.massMax=Math.max(60*Math.pow(i+1,2),rate(true)*40+tapAmt(true)*25)*(1-rfx('mass'));S.mass=S.massMax;S.seed=(Math.random()*1e9)|0;rock=makeRock(S.seed);rockIn=0;vein=null}
+
+function cometGap(){return (55+Math.random()*60)/((has('tracker')?2:1)*(1+.3*lvl('lure')+rfx('comet')))}
+function veinGap(){return (45+Math.random()*50)/((has('vein')?2:1)*(1+.5*lvl('seeker'))*(1+rfx('vein')))}
+function step(dt){
+  mine(rate()*dt);
+  if(S.boost>0)S.boost=Math.max(0,S.boost-dt);
+  if(S.frenzy>0)S.frenzy=Math.max(0,S.frenzy-dt);
+  if(has('freight')){autoAcc+=dt;if(autoAcc>=1){autoAcc=0;for(const s of SECTORS)if(!(S.job&&S.job.ore===s.id))sell(s.id,freightCut())}}
+  if(!document.hidden){
+    nextComet-=dt;if(nextComet<=0){if(!comet)spawnComet();nextComet=cometGap()}
+    nextVein-=dt;if(nextVein<=0){if(!vein&&!syncing)vein={a:Math.random()*6.28,d:.2+Math.random()*.5,t:12};nextVein=veinGap()}
+  }
+  if(vein){vein.t-=dt;if(vein.t<=0)vein=null}
+  jobsTick();
+}
+function away(dt){
+  const L=lvl('night');dt=Math.min(dt,(8+4*L)*3600);const amt=rate(true)*(offRate(L)+rfx('off'))*dt;S.boost=Math.max(0,S.boost-dt);S.frenzy=0;
+  if(amt<=0)return;
+  if(has('freight')){const v=amt*SEC[S.sector].price*saleMult()*freightCut();gain(v);toast(`Away ${dur(dt)}: fleet hauled ${fmt(amt)} t and sold it for ${fmt(v)} cr.`)}
+  else{S.ore[S.sector]+=amt;toast(`Away ${dur(dt)}: fleet hauled ${fmt(amt)} t of ${sec().ore.toLowerCase()}.`)}
+}
+
+/* ================= contracts ================= */
+function makeOffers(){
+  const un=SECTORS.filter(s=>S.unlocked[s.id]);S.offers=[];
+  for(let i=0;i<3;i++){const s=un[Math.max(0,un.length-1-Math.floor(Math.random()*Math.min(3,un.length)))];
+    const secs=60+Math.random()*180, amt=Math.max(40*(SECTORS.indexOf(s)+1),(rate(true,s)+tapMult()*yieldOf(s)*globalMult(true)*.5)*secs);
+    const mult=2.2+Math.random()*1.8;
+    S.offers.push({client:CLIENTS[Math.floor(Math.random()*CLIENTS.length)],ore:s.id,need:Math.ceil(amt),mult:+mult.toFixed(2),limit:Math.round(secs*3+120)})}
+  S.offersAt=Date.now()}
+function jobReward(j){return j.need*SEC[j.ore].price*j.mult*saleMult()}
+function jobsTick(){
+  if(!S.job&&(Date.now()-S.offersAt>6*60*1000||!S.offers.length))makeOffers();
+  if(S.job&&Date.now()>S.job.deadline){toast(`Contract lapsed: ${S.job.client} found another supplier.`);S.job=null;makeOffers()}
+}
+function acceptJob(i){const o=S.offers[i];if(!o||S.job)return;S.job=Object.assign({},o,{have:0,deadline:Date.now()+o.limit*1000});S.offers=[];cloudSoon();ui(true)}
+function deliver(){const j=S.job;if(!j)return;const take=Math.min(S.ore[j.ore],j.need-j.have);if(take<=0)return;S.ore[j.ore]-=take;j.have+=take;
+  if(j.have>=j.need-1e-9){const v=jobReward(j);gain(v);S.jobsDone++;toast(`Contract filled for ${j.client}: ${fmt(v)} cr.`);S.job=null;
+    const pool=RELICS.filter(r=>!S.relics[r.id]&&r.min<=Math.max(0,SECTORS.findIndex(s=>s.id===j.ore)));
+    if(pool.length&&Math.random()<.1*Math.pow(1.5,lvl('sense')))findRelic(pool[Math.floor(Math.random()*pool.length)]);
+    makeOffers();cloudSoon()}
+  ui(true)}
+
+/* ================= actions ================= */
+function tap(x,y){
+  if(syncing)return;
+  if(vein&&rock){const [vx,vy]=veinPos();if(Math.hypot(x-vx,y-vy)<32){S.frenzy=15+5*lvl('seeker');toast('Mother lode! Taps mine ×10.','gold');burst(vx,vy,26,true,'#ffd25e');vein=null}}
+  const a=tapAmt();mine(a);S.taps++;S.lifeTaps++;pulse=1;
+  burst(x,y,reduce?4:9,false,S.frenzy>0?'#ffd25e':null);
+  floats.push({x,y,t:0,txt:'+'+fmt(a)+' t',gold:S.frenzy>0});
+  if(S.taps>4)$('hint').hidden=true;
+}
+function buy(id){const p=P.find(q=>q.id===id);const n=buyCount(p);const c=costN(p,n);if(S.cr<c)return;const before=msCount(cnt(id));S.cr-=c;S.prod[id]=cnt(id)+n;
+  if(msCount(cnt(id))>before)toast(`Milestone: ${cnt(id)} ${p.name.toLowerCase()}s. Their output doubles${lvl('harmonic')?' (×3)':''}.`,'gold');ui()}
+function buyUpg(id){const u=UBY[id];if(!u||has(id)||S.cr<u.cost)return;S.cr-=u.cost;S.upg[id]=1;toast(`Researched ${u.name}.`);cloudSoon();ui()}
+function buyAllUpg(){let n=0;for(const u of U.filter(u=>!has(u.id)&&u.req()).sort((a,b)=>a.cost-b.cost)){if(S.cr>=u.cost){S.cr-=u.cost;S.upg[u.id]=1;n++}}if(n){toast(`Researched ${n} item${n>1?'s':''}.`);cloudSoon();ui()}}
+function sector(id){const s=SEC[id];
+  if(!S.unlocked[id]){if(S.cr<s.cost)return;S.cr-=s.cost;S.unlocked[id]=1;toast(`Claim filed: ${s.where}, ${s.au} AU.`)}
+  if(S.sector!==id){S.sector=id;newRock()}
+  cloudSoon();ui()}
+function buyLab(id){const L=LAB.find(x=>x.id===id),l=lvl(id);if(!L||l>=L.max)return;const c=L.cost(l);if(S.dmFree<c)return;S.dmFree-=c;S.lab[id]=l+1;
+  if(id==='charter'){S.upg.freight=1;S.upg.seat=1}
+  toast(`Lab: ${L.name} level ${l+1}.`,'dm');cloudSoon();ui(true)}
+function warp(){const g=warpGain();if(!g)return;
+  if(Date.now()>warpArm){warpArm=Date.now()+4000;ui();return}
+  const keep=Object.assign({},S,{dmTotal:S.dmTotal+g,dmFree:S.dmFree+g,warps:S.warps+1});
+  S=fresh(keep);rock=makeRock(S.seed);rockIn=0;warpArm=0;comet=null;vein=null;save();cloudSave();toast(`Jumped. +${g} dark matter. All output now +${S.dmTotal}%.`,'dm');ui(true)}
+function reset(){if(Date.now()>resetArm){resetArm=Date.now()+4000;ui();return}
+  S=fresh();rock=makeRock(S.seed);resetArm=0;comet=null;vein=null;achN=0;$('hint').hidden=false;save();cloudSave();toast('Save erased. New claim filed.');ui(true)}
+function checkAch(){let n=0,got=[];for(const a of ACH){if(!S.ach[a.id]&&a.test()){S.ach[a.id]=1;got.push(a)}if(S.ach[a.id])n++}
+  achN=n;if(got.length){toast(got.length>1?`${got.length} achievements unlocked. +${got.length}% output.`:`Achievement: ${got[0].name}. +1% output.`,'gold');cloudSoon()}}
+function afterLoad(){achN=ACH.filter(a=>S.ach[a.id]).length;if(S.migrated){delete S.migrated;setTimeout(()=>toast(`Rebalanced. Your old save carried over as ${S.dmTotal} dark matter to spend in the lab.`,'dm'),900)}}
+
+/* ================= UI ================= */
+const tq=[];let tBusy=false;
+function toast(m,kind){tq.push([m,kind]);if(tq.length>4)tq.shift();if(!tBusy)nextToast()}
+function nextToast(){const t=$('toast');const it=tq.shift();if(!it){tBusy=false;t.classList.remove('show');return}tBusy=true;
+  t.textContent=it[0];t.className='toast show'+(it[1]?' '+it[1]:'');setTimeout(nextToast,tq.length?2400:3600)}
+
+const SHIP=[
+  '<circle cx="16" cy="16" r="4" fill="currentColor"/><path d="M12 16H4" stroke="#ff9a45" stroke-width="2"/>',
+  '<path d="M16 6l6 10-6 10-6-10z" fill="currentColor"/><path d="M22 16h8" stroke="#ff9a45" stroke-width="2"/>',
+  '<rect x="8" y="11" width="13" height="10" rx="2" fill="currentColor"/><path d="M21 12l6-3M21 20l6 3" stroke="currentColor" stroke-width="2"/>',
+  '<rect x="4" y="12" width="20" height="8" rx="4" fill="currentColor"/><circle cx="26" cy="16" r="4" fill="none" stroke="#ff9a45" stroke-width="2"/>',
+  '<path d="M10 4h12l-4 18h-4z" fill="currentColor"/><path d="M4 26h24" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="26" r="2.5" fill="#ff9a45"/>',
+  '<circle cx="16" cy="16" r="6" fill="#ffd2a8"/><path d="M16 3v5M16 24v5M3 16h5M24 16h5M7 7l3 3M22 22l3 3M25 7l-3 3M10 22l-3 3" stroke="currentColor" stroke-width="2"/>',
+  '<circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 4"/><circle cx="16" cy="5" r="2.5" fill="currentColor"/><circle cx="26" cy="20" r="2.5" fill="currentColor"/><circle cx="7" cy="22" r="2.5" fill="currentColor"/>',
+  '<path d="M16 4l10 6v12l-10 6-10-6V10z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="3" fill="#ff9a45"/>',
+  '<path d="M3 16h20" stroke="currentColor" stroke-width="3"/><circle cx="25" cy="16" r="4" fill="none" stroke="#c8b6ff" stroke-width="2"/>',
+  '<circle cx="7" cy="16" r="5" fill="currentColor"/><circle cx="25" cy="16" r="5" fill="currentColor"/><path d="M12 16h8" stroke="#ff9a45" stroke-width="2" stroke-dasharray="2 2"/>',
+  '<path d="M2 12h20l8 4-8 4H2l4-4z" fill="currentColor"/><circle cx="10" cy="16" r="1.5" fill="#ff7b8a"/><circle cx="16" cy="16" r="1.5" fill="#ff7b8a"/>',
+  '<circle cx="16" cy="16" r="4" fill="#ffd25e"/><path d="M6 10a12 12 0 0 1 8-5M26 10a12 12 0 0 0-8-5M6 22a12 12 0 0 0 8 5M26 22a12 12 0 0 1-8 5" stroke="currentColor" stroke-width="2.5" fill="none"/>',
+];
+const RELIC_SVG={
+  sphere:c=>`<circle cx="20" cy="20" r="12" fill="${c}" opacity=".8"/><circle cx="15" cy="15" r="3" fill="#fff" opacity=".8"/>`,
+  spiral:c=>`<path d="M20 20m0-2a2 2 0 1 1-2 2a5 5 0 1 1 5 5a9 9 0 1 1 9-9" stroke="${c}" stroke-width="2.5" fill="none"/>`,
+  ringing:c=>`<path d="M12 30l4-18 10-4 4 12-8 12z" fill="${c}"/><path d="M33 12a6 6 0 0 1 0 8M36 9a10 10 0 0 1 0 14" stroke="${c}" stroke-width="1.5" fill="none"/>`,
+  seed:c=>`<ellipse cx="20" cy="22" rx="8" ry="11" fill="${c}" opacity=".85"/><path d="M20 12v-6M17 8l3-3 3 3" stroke="${c}" stroke-width="2" fill="none"/>`,
+  map:c=>`<rect x="8" y="9" width="24" height="22" rx="2" fill="none" stroke="${c}" stroke-width="2"/><path d="M12 25l6-7 5 4 6-9" stroke="${c}" stroke-width="1.5" fill="none"/><circle cx="12" cy="25" r="2" fill="${c}"/><circle cx="29" cy="13" r="2" fill="${c}"/>`,
+  crystal:c=>`<path d="M20 5l8 10-8 20-8-20z" fill="${c}"/><path d="M12 15h16" stroke="#160f33" stroke-width="1"/>`,
+  monolith:c=>`<rect x="14" y="6" width="12" height="28" fill="${c}"/><path d="M14 6l12 28" stroke="#080c1c" stroke-width="1"/>`,
+  beetle:c=>`<ellipse cx="20" cy="22" rx="8" ry="10" fill="${c}"/><path d="M20 12v20M12 16l-5-3M28 16l5-3M12 24l-5 2M28 24l5 2" stroke="${c}" stroke-width="2"/><circle cx="20" cy="22" r="3" fill="none" stroke="#241800" stroke-width="1.5"/>`,
+  moonlet:c=>`<path d="M26 8a13 13 0 1 0 0 24a10 10 0 1 1 0-24z" fill="${c}"/>`,
+  dot:c=>`<circle cx="20" cy="20" r="14" fill="none" stroke="${c}" stroke-width="1" opacity=".5"/><path d="M6 26l28-10" stroke="${c}" stroke-width="1" opacity=".5"/><circle cx="23" cy="17" r="2.5" fill="${c}"/>`,
+  probe:c=>`<path d="M20 8l10 22H10z" fill="none" stroke="${c}" stroke-width="2"/><path d="M20 8V2M20 30v6" stroke="${c}" stroke-width="2"/><circle cx="20" cy="22" r="3" fill="${c}"/>`,
+  attractor:c=>`<path d="M8 20c0-8 10-8 12 0s12 8 12 0-10-8-12 0-12 8-12 0z" stroke="${c}" stroke-width="2" fill="none"/><path d="M11 20c0-5 7-5 9 0" stroke="${c}" stroke-width="1" fill="none" opacity=".6"/>`,
+};
+
+function build(){
+  $('fleet').innerHTML=P.map((p,i)=>`<div class="row" id="r-${p.id}"><div class="ico"><svg viewBox="0 0 32 32" aria-hidden="true">${SHIP[i]}</svg><b id="c-${p.id}">0</b></div>
+    <div style="min-width:0"><div class="rname" id="n-${p.id}">${p.name}</div><div class="rout" id="o-${p.id}"></div><div class="rdesc flav" id="d-${p.id}">${p.desc}</div>
+    <div class="ms" id="msw-${p.id}"><span id="msl-${p.id}"></span><div class="bar"><i id="msb-${p.id}"></i></div></div></div>
+    <button class="btn buy" data-buy="${p.id}" id="b-${p.id}"><span id="bl-${p.id}">Buy</span><small id="bc-${p.id}"></small></button></div>`).join('');
+  $('secs').innerHTML=SECTORS.map(s=>`<div class="row" id="sr-${s.id}"><div class="ico"><span class="swatch" style="background:radial-gradient(circle at 35% 30%,${s.rock[1]},${s.rock[0]} 70%);box-shadow:0 0 0 2px ${s.color}55"></span></div>
+    <div style="min-width:0"><div class="rname">${s.name} <span class="rdesc">· ${s.kind}</span></div><div class="rdesc">${s.where} · ${s.au} AU · ${s.ore}</div>
+    <div class="rout">${fmt(s.price)} cr/t base · ${+(s.yield*100).toFixed(1)}% tonnage · ${fmt(s.price*s.yield)}× ice value</div></div>
+    <button class="btn buy" data-sector="${s.id}" id="sb-${s.id}"></button></div>`).join('');
+  $('mrows').innerHTML=SECTORS.map(s=>`<div class="mrow" id="m-${s.id}"><div class="ore"><span class="dot" style="background:${s.color}"></span><span>${s.ore}</span></div>
+    <div class="held" id="mh-${s.id}">0 t</div><div class="px" id="mp-${s.id}"></div><button class="btn sm" data-sell="${s.id}" id="ms-${s.id}">Sell</button></div>`).join('');
+}
+function setHTML(el,key,html){if(keys[el]!==key){keys[el]=key;$(el).innerHTML=html}}
+
+function ui(force){
+  if(force)keys={};
+  const s=sec(), r=rate(), now=Date.now()/1000;
+  $('cr').textContent=fmt(S.cr);
+  $('crs').textContent=`+${fmt(r*price(s.id)*(has('freight')?freightCut():1))} cr/s at spot`;
+  $('kRate').textContent=fmt(r)+' t/s';
+  $('kDm').textContent=S.dmTotal?`+${fmt(S.dmTotal)}%`:'none yet';
+  let oreV=0;for(const o of SECTORS)oreV+=S.ore[o.id]*price(o.id,now);$('kOre').textContent=fmt(oreV)+' cr';
+  $('whereTag').textContent=`${s.where} · ${s.au} AU`;
+  $('runNo').textContent=S.warps+1;
+  $('claim').textContent=s.id.toUpperCase()+'-'+String(S.warps*1000+S.broken+1).padStart(4,'0');
+  $('rockTag').innerHTML=`<b>${s.name}</b> · rock #${S.broken+1}`;
+  $('massTxt').textContent=`mass ${fmt(S.mass)} / ${fmt(S.massMax)} t`;
+  $('massBar').style.transform=`scaleX(${Math.max(0,S.mass/S.massMax)})`;
+  $('boost').hidden=!(S.boost>0);$('boostT').textContent=Math.ceil(S.boost);
+  $('frenzy').hidden=!(S.frenzy>0);$('frenzyT').textContent=Math.ceil(S.frenzy);
+  $('autoTxt').textContent=has('freight')?`auto-selling at ${Math.round(freightCut()*100)}%`:'manual sale';
+
+  let anyOre=false;
+  for(const o of SECTORS){const row=$('m-'+o.id);const show=(S.unlocked[o.id]&&(o.id===S.sector||S.ore[o.id]>0))||S.ore[o.id]>0;row.hidden=!show;if(!show)continue;
+    if(S.ore[o.id]>0)anyOre=true;
+    const f=marketF(o.id,now),up=f>=marketF(o.id,now-1),pct=Math.round((f-1)*100);
+    $('mh-'+o.id).textContent=fmt(S.ore[o.id])+' t';
+    $('mp-'+o.id).innerHTML=`${fmt(price(o.id,now))} <span class="${up?'up':'dn'}">${up?'▲':'▼'}${pct>=0?'+':''}${pct}%</span>`;
+    const b=$('ms-'+o.id);b.disabled=S.ore[o.id]<=0;b.textContent=S.ore[o.id]>0?fmt(S.ore[o.id]*price(o.id,now))+' cr':'Sell'}
+  $('sellAll').disabled=!anyOre;
+
+  if(tab==='fleet')P.forEach((p,i)=>{const c=cnt(p.id),known=c>0||i===0||cnt(P[i-1].id)>0;
+    const prevKnown=i===0||cnt(P[i-1].id)>0||(i>1&&cnt(P[i-2].id)>0);
+    const row=$('r-'+p.id);row.hidden=!(known||prevKnown);row.classList.toggle('locked',!known);
+    $('c-'+p.id).textContent=fmt(c);
+    $('n-'+p.id).textContent=known?p.name:'Unknown hull';
+    $('d-'+p.id).textContent=known?p.desc:`Buy a ${P[i-1].name.toLowerCase()} to reveal.`;
+    const each=p.base*unitMult(p.id)*globalMult()*yieldOf(s);
+    $('o-'+p.id).textContent=known?`${fmt(each)} t/s each${c?` · ${fmt(each*c)} t/s total`:''}`:'';
+    const nm=nextMs(c),pm=[0].concat(MS).filter(m=>m<=c).pop();
+    $('msw-'+p.id).hidden=!known;$('msl-'+p.id).textContent=nm?`★ ×${lvl('harmonic')?3:2} at ${nm}`:'★ all milestones';
+    $('msb-'+p.id).style.transform=`scaleX(${nm?(c-pm)/(nm-pm):1})`;
+    const n=buyCount(p),cost=costN(p,n);const b=$('b-'+p.id);b.disabled=!known||S.cr<cost;b.classList.toggle('hot',known&&S.cr>=cost);
+    $('bl-'+p.id).textContent=n>1?`Buy ${fmt(n)}`:'Buy';$('bc-'+p.id).textContent=fmt(cost)+' cr'});
+
+  const avail=U.filter(u=>!has(u.id)&&u.req()).sort((a,b)=>a.cost-b.cost);
+  let afford=0;for(const u of avail)if(S.cr>=u.cost)afford++;
+  $('bd-upg').hidden=!afford;$('bd-upg').textContent=afford>9?'9+':afford;
+  if(tab==='upg'){
+    const done=U.filter(u=>has(u.id)).length;
+    $('upgHead').textContent=`Researched ${done} of ${U.length}. New items appear as your operation grows.`;
+    setHTML('upgs',avail.map(u=>u.id).join(),(avail.length>1?`<button class="btn" data-act="buyall" id="buyAll">Research everything affordable</button>`:'')+
+      (avail.length?avail.map(u=>{const pi=u.target?P.findIndex(p=>p.id===u.target):-1;return`<div class="row"><div class="ico">${pi>=0?`<svg viewBox="0 0 32 32" aria-hidden="true">${SHIP[pi]}</svg><b>×2</b>`:`<b>${u.sale?'cr':u.mult?'×'+u.mult:u.yb?'yield':u.id.startsWith('tap')||u.id.startsWith('res')?'tap':'R&D'}</b>`}</div><div style="min-width:0"><div class="rname">${u.name}</div><div class="eff">${u.desc}</div></div>
+      <button class="btn buy" data-upg="${u.id}" id="u-${u.id}"><span>Research</span><small>${fmt(u.cost)} cr</small></button></div>`}).join('')
+      :`<div class="empty">Nothing to research yet. Grow the fleet and new tech will show up here.</div>`));
+    for(const u of avail){const b=$('u-'+u.id);if(b){const ok=S.cr>=u.cost;b.disabled=!ok;b.classList.toggle('hot',ok)}}
+    const ba=$('buyAll');if(ba)ba.disabled=!afford;
+  }
+
+  let secAfford=0;
+  for(const o of SECTORS){if(!S.unlocked[o.id]&&S.cr>=o.cost)secAfford++}
+  $('bd-sec').hidden=!secAfford;$('bd-sec').textContent=secAfford;
+  if(tab==='sec')SECTORS.forEach((o,i)=>{const b=$('sb-'+o.id),here=S.sector===o.id,row=$('sr-'+o.id);
+    const visible=i===0||S.unlocked[o.id]||S.unlocked[SECTORS[i-1].id];row.hidden=!visible;
+    if(here){b.textContent='Mining here';b.disabled=true;b.classList.remove('hot')}
+    else if(S.unlocked[o.id]){b.textContent='Move fleet';b.disabled=false;b.classList.remove('hot')}
+    else{b.innerHTML=`<span>File claim</span><small>${fmt(o.cost)} cr</small>`;b.disabled=S.cr<o.cost;b.classList.toggle('hot',S.cr>=o.cost)}});
+
+  const j=S.job, ready=j&&S.ore[j.ore]>0;
+  $('bd-jobs').hidden=!ready;$('bd-jobs').textContent='!';
+  if(tab==='jobs'){
+    if(j){const o=SEC[j.ore];
+      setHTML('jobs','job'+j.client+j.need+j.ore,`<div class="card job"><h2>${esc(j.client)}<small>active contract</small></h2>
+        <p>Deliver <b class="num" style="color:var(--ink)">${fmt(j.need)} t</b> of <span style="color:${o.color}">${o.ore.toLowerCase()}</span> for <b class="num" style="color:var(--flare)" id="jRew"></b> (${j.mult}× base price). Freight won’t auto-sell ${o.ore.toLowerCase()} while this contract is open.</p>
+        <div class="massrow"><span id="jProg"></span><span id="jTime"></span></div><div class="bar jobbar"><i id="jBar"></i></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="deliver" id="jDel">Deliver</button><button class="btn danger" data-act="abandon">Abandon</button></div></div>`);
+      $('jRew').textContent=fmt(jobReward(j))+' cr';
+      $('jProg').textContent=`${fmt(j.have)} / ${fmt(j.need)} t delivered · ${fmt(S.ore[j.ore])} t in hold`;
+      $('jTime').textContent=dur((j.deadline-Date.now())/1000)+' left';
+      $('jBar').style.transform=`scaleX(${Math.min(1,j.have/j.need)})`;
+      const d=$('jDel');d.disabled=!ready;d.classList.toggle('primary',!!ready);
+    }else{
+      setHTML('jobs','offers'+S.offersAt,S.offers.map((o,i)=>{const so=SEC[o.ore];return`<div class="row"><div class="ico"><span class="dot" style="background:${so.color};width:18px;height:18px"></span></div>
+        <div style="min-width:0"><div class="rname">${esc(o.client)}</div><div class="rdesc">${fmt(o.need)} t ${so.ore.toLowerCase()} · ${dur(o.limit)} to deliver</div><div class="rout">Pays ${fmt(jobReward(o))} cr · ${o.mult}× base price</div></div>
+        <button class="btn buy primary" data-job="${i}">Accept</button></div>`}).join('')+`<p class="tic" id="offTimer"></p>`);
+      const ot=$('offTimer');if(ot)ot.textContent=`New offers in ${dur(6*60-(Date.now()-S.offersAt)/1000)}.`;
+    }
+  }
+
+  const g=warpGain();
+  let labAfford=0;for(const L of LAB){const l=lvl(L.id);if(l<L.max&&S.dmFree>=L.cost(l))labAfford++}
+  $('bd-warp').hidden=!(g>=Math.max(1,S.dmTotal*.5)||labAfford);$('bd-warp').textContent=labAfford>9?'9+':(labAfford||'+');
+  if(tab==='warp'){
+    $('wDm').textContent=fmt(S.dmTotal);$('wFree').textContent=fmt(S.dmFree);$('wBonus').textContent=`+${fmt(S.dmTotal)}%`;$('wGain').textContent=g?`+${fmt(g)}`:'—';
+    const nextAt=1e9*Math.pow((S.dmTotal+g+1)/(10*(1+rfx('dm'))),3);
+    $('wNext').textContent=`Next dark matter at ${fmt(nextAt)} lifetime credits (you have ${fmt(S.life)}). Dark matter grows with the cube root of lifetime earnings, so longer runs pay off.`;
+    const wb=$('warpBtn');wb.disabled=!g;const armed=Date.now()<warpArm;
+    wb.textContent=g?(armed?`Confirm: end this run for +${fmt(g)} dark matter`:`Jump for +${fmt(g)} dark matter`):'Jump (need more lifetime credits)';wb.classList.toggle('hot',!!g);
+    setHTML('lab','lab',LAB.map(L=>`<div class="row"><div class="ico"><b id="ll-${L.id}"></b></div><div style="min-width:0"><div class="rname">${L.name}</div><div class="eff" id="ld-${L.id}"></div></div>
+      <button class="btn buy dmb" data-lab="${L.id}" id="lb-${L.id}"></button></div>`).join(''));
+    for(const L of LAB){const l=lvl(L.id),b=$('lb-'+L.id);$('ll-'+L.id).textContent=`${l}/${L.max}`;$('ld-'+L.id).textContent=L.desc(l);
+      if(l>=L.max){b.textContent='Maxed';b.disabled=true;b.classList.remove('hot')}
+      else{const c=L.cost(l);b.innerHTML=`<span>${l?'Upgrade':'Build'}</span><small>${fmt(c)} DM</small>`;b.disabled=S.dmFree<c;b.classList.toggle('hot',S.dmFree>=c)}}
+  }
+
+  if(tab==='log'){
+    $('sLife').textContent=fmt(S.life)+(S.legacyLife?` (+${fmt(S.legacyLife)} pre-rebalance)`:'');$('sRun').textContent=fmt(S.earned);
+    $('sBroken').textContent=fmt(S.lifeBroken);$('sTaps').textContent=fmt(S.lifeTaps);$('sComets').textContent=fmt(S.comets);$('sJobs').textContent=fmt(S.jobsDone);
+    $('relicCount').textContent=`${relicN()} / ${RELICS.length}`;
+    setHTML('relics',RELICS.map(r=>S.relics[r.id]?1:0).join(''),RELICS.map(r=>{const got=S.relics[r.id];const shape=RELIC_SVG[r.id];
+      return`<div class="relic${got?'':' no'}"><svg viewBox="0 0 40 40" aria-hidden="true">${shape(got?r.col:'#8d95bb')}</svg><b>${got?r.name:'Unknown'}</b><span>${got?r.desc:`Found in ${SECTORS[r.min].name} or farther`}</span></div>`}).join(''));
+    $('achCount').textContent=`${achN} / ${ACH.length} · +${achN}% output`;
+    setHTML('achs',String(achN),ACH.map(a=>`<div class="tile${S.ach[a.id]?'':' no'}"><b>${a.name}</b><span>${a.desc}</span></div>`).join(''));
+    const L=lvl('night');$('offTxt').textContent=`Fleets keep hauling at ${Math.round((offRate(L)+rfx('off'))*100)}% speed while you're away, for up to ${8+4*L} hours.`;
+    document.querySelector('[data-act="reset"]').textContent=Date.now()<resetArm?'Tap again to erase everything, including dark matter':'Erase save';
+  }
+}
+
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
+  if(d.buy)buy(d.buy);
+  else if(d.upg)buyUpg(d.upg);
+  else if(d.sector)sector(d.sector);
+  else if(d.lab)buyLab(d.lab);
+  else if(d.job!=null)acceptJob(+d.job);
+  else if(d.sell){const v=sell(d.sell);if(v)toast(`Sold for ${fmt(v)} cr.`);ui()}
+  else if(d.mode){mode=d.mode;document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b===t));ui()}
+  else if(d.tab){tab=d.tab;document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected',b===t));
+    for(const k of['fleet','upg','sec','jobs','warp','log'])$('p-'+k).hidden=k!==tab;ui(true)}
+  else if(d.act==='sellall'){let v=0;for(const s of SECTORS)if(!(S.job&&S.job.ore===s.id))v+=sell(s.id);if(v)toast(`Sold everything for ${fmt(v)} cr.`);ui()}
+  else if(d.act==='buyall')buyAllUpg();
+  else if(d.act==='deliver')deliver();
+  else if(d.act==='abandon'){S.job=null;makeOffers();ui(true)}
+  else if(d.act==='warp')warp();
+  else if(d.act==='reset')reset();
+  else if(d.act==='signin')signIn();
+  else if(d.act==='signout')signOut();
+});
+
+/* ================= canvas ================= */
+const field=$('field'),cv=$('cv'),ctx=cv.getContext('2d');let W=300,H=300,dpr=1;
+function resize(){const r=field.getBoundingClientRect();W=r.width;H=r.height;dpr=Math.min(window.devicePixelRatio||1,2);cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0)}
+new ResizeObserver(resize).observe(field);resize();
+
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function makeRock(seed){const R=rng(seed),n=44,ph=[R()*6.3,R()*6.3,R()*6.3,R()*6.3],v=[];
+  for(let i=0;i<n;i++){const a=i/n*Math.PI*2;v.push(1+.13*Math.sin(3*a+ph[0])+.07*Math.sin(5*a+ph[1])+.04*Math.sin(2*a+ph[3])+.03*Math.sin(11*a+ph[2])+(R()-.5)*.05)}
+  const cr=[];for(let i=0;i<9;i++)cr.push({a:R()*6.3,d:R()*.66,r:.05+R()*.14});
+  const gl=[];for(let i=0;i<16;i++)gl.push({a:R()*6.3,d:.15+R()*.7,p:R()*6.3});
+  const ck=[];for(let i=0;i<7;i++){const a=R()*6.3,seg=[];let d=.05;for(let j=0;j<5;j++){d+=.12+R()*.08;seg.push({a:a+(R()-.5)*.35,d})}ck.push(seg)}
+  return{v,cr,gl,ck}}
+const stars=[];{const R=rng(7);for(let i=0;i<190;i++)stars.push({x:R(),y:R(),z:.15+R()*.85,tw:R()*6.3})}
+let rot=0,lastTs=0,clock=0,cx=0,cy=0,RR=60;
+const elong=()=>sec().elong||1;
+
+function rockPt(a,d){const e=elong(),lx=Math.cos(a)*d*e,ly=Math.sin(a)*d,c=Math.cos(rot),s=Math.sin(rot);return[cx+(lx*c-ly*s)*RR,cy+(lx*s+ly*c)*RR]}
+function surfAt(a){const v=rock.v,n=v.length;const t=(((a%6.2832)+6.2832)%6.2832)/6.2832*n;const i=Math.floor(t)%n,f=t-Math.floor(t);return v[i]*(1-f)+v[(i+1)%n]*f}
+function veinPos(){return rockPt(vein.a,vein.d)}
+
+function burst(x,y,n,big,col){const c=col||sec().color;for(let i=0;i<n;i++){const a=Math.random()*6.3,s=(big?120:50)+Math.random()*(big?260:120);
+  parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:0,life:.6+Math.random()*(big?1:.5),c:Math.random()<.5?c:'#8d8f9e',r:1+Math.random()*(big?3:2)})}}
+function shatter(){const s=sec();shake=reduce?0:9;rings.push({t:0});
+  for(let i=0;i<12;i++){const a=Math.random()*6.3,d=Math.random()*.6,[x,y]=rockPt(a,d),sp=60+Math.random()*180,pts=[];const k=5+((Math.random()*3)|0),sz=RR*(.12+Math.random()*.2);
+    for(let j=0;j<k;j++){const b=j/k*6.28;pts.push([Math.cos(b)*sz*(.6+Math.random()*.5),Math.sin(b)*sz*(.6+Math.random()*.5)])}
+    shards.push({x,y,vx:Math.cos(a+rot)*sp,vy:Math.sin(a+rot)*sp,r:Math.random()*6,vr:(Math.random()-.5)*5,pts,t:0,c:Math.random()<.5?s.rock[1]:s.rock[0]})}
+  burst(cx,cy,reduce?10:40,true)}
+function spawnComet(){const fromLeft=Math.random()<.5;comet={x:fromLeft?-40:W+40,y:H*(.12+Math.random()*.3),vx:(fromLeft?1:-1)*W/5,vy:H*(.03+Math.random()*.06)}}
+function catchComet(){const c=comet;comet=null;S.comets++;
+  if(Math.random()<.5){S.boost=30;toast('Comet caught. Volatile tail: ×3 output for 30 seconds.')}
+  else{const v=Math.max(25,rate(true)*price(S.sector)*90);gain(v);toast(`Comet caught. Ice sold for ${fmt(v)} cr.`)}
+  burst(c.x,c.y,24,true,'#bfe9ff');ui()}
+
+function spriteList(){const key=P.map(p=>Math.min(cnt(p.id),64)).join();if(key===spriteKey)return sprites;spriteKey=key;sprites=[];
+  P.forEach((p,i)=>{const c=cnt(p.id);if(!c)return;const cap=[10,6,5,3,3,3,1,3,2,1,1,1][i];const n=Math.min(cap,Math.ceil(Math.log2(c+1)));for(let k=0;k<n;k++)sprites.push({t:i,k,o:Math.random()*6.28,sp:.25+Math.random()*.35,ring:Math.random()})});
+  return sprites}
+
+function drawBackdrop(s,dt){
+  ctx.fillStyle='#050816';ctx.fillRect(0,0,W,H);
+  if(s.galaxy){const g=ctx.createLinearGradient(0,H,W,0);g.addColorStop(.3,'rgba(120,110,200,0)');g.addColorStop(.5,'rgba(170,150,255,.16)');g.addColorStop(.7,'rgba(120,110,200,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
+  const neb=ctx.createRadialGradient(W*.8,H*.15,0,W*.8,H*.15,Math.max(W,H)*.8);neb.addColorStop(0,s.color+'26');neb.addColorStop(1,'#05081600');ctx.fillStyle=neb;ctx.fillRect(0,0,W,H);
+  for(const st of stars){if(!reduce){st.x-=dt*.004*st.z;if(st.x<0)st.x+=1}
+    const a=.2+st.z*.6*(.75+.25*Math.sin(clock*2+st.tw));ctx.fillStyle=`rgba(220,228,255,${a})`;ctx.fillRect(st.x*W,st.y*H,st.z*1.6,st.z*1.6)}
+  // the sun, shrinking with distance
+  const m=Math.min(W,H),sx=W*.07,sy=H*.09,sr=Math.max(2,m*.11/Math.sqrt(s.au));
+  const sg=ctx.createRadialGradient(sx,sy,0,sx,sy,sr*6);sg.addColorStop(0,'rgba(255,240,210,.9)');sg.addColorStop(.15,'rgba(255,210,150,.35)');sg.addColorStop(1,'rgba(255,190,120,0)');
+  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(sx,sy,sr*6,0,6.2832);ctx.fill();ctx.fillStyle='#fff6e6';ctx.beginPath();ctx.arc(sx,sy,sr,0,6.2832);ctx.fill();
+  if(cnt('dyson')){ctx.strokeStyle='rgba(255,210,94,.55)';ctx.lineWidth=2;const n=Math.min(8,2+Math.ceil(Math.log2(cnt('dyson')+1)));
+    for(let i=0;i<n;i++){const a=clock*.2+i*6.2832/n,rr=sr*2.4+ (i%2)*sr*.8;ctx.beginPath();ctx.arc(sx,sy,rr,a,a+.5);ctx.stroke()}}
+  if(s.planet==='jupiter'){const px=W*.95,py=H*1.04,pr=m*.36;ctx.save();ctx.beginPath();ctx.arc(px,py,pr,0,6.2832);ctx.clip();
+    const bands=['#c9a27a','#e8d3b0','#a97c5a','#e2c9a4','#b88a64','#d9bf98'];for(let i=0;i<12;i++){ctx.fillStyle=bands[i%6];ctx.fillRect(px-pr,py-pr+i*pr/6,pr*2,pr/6+1)}
+    ctx.fillStyle='rgba(170,80,50,.7)';ctx.beginPath();ctx.ellipse(px-pr*.35,py-pr*.45,pr*.14,pr*.07,0,0,6.2832);ctx.fill();
+    const sh=ctx.createLinearGradient(px-pr,py-pr,px+pr*.3,py+pr*.3);sh.addColorStop(0,'rgba(0,0,0,0)');sh.addColorStop(1,'rgba(5,8,22,.85)');ctx.fillStyle=sh;ctx.fillRect(px-pr,py-pr,pr*2,pr*2);ctx.restore();ctx.globalAlpha=1}
+  if(s.planet==='ringed'){const px=W*.84,py=H*.2,pr=m*.035;ctx.strokeStyle='rgba(230,210,170,.6)';ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(px,py,pr*2.4,pr*.7,-.35,0,6.2832);ctx.stroke();
+    ctx.fillStyle='#d8c39b';ctx.beginPath();ctx.arc(px,py,pr,0,6.2832);ctx.fill()}
+  if(s.planet==='pluto'){ctx.fillStyle='#d9c2a6';ctx.beginPath();ctx.arc(W*.86,H*.18,m*.018,0,6.2832);ctx.fill();ctx.fillStyle='#9b9aa6';ctx.beginPath();ctx.arc(W*.86+m*.04,H*.18+m*.012,m*.009,0,6.2832);ctx.fill()}
+  // refinery station
+  const rx=W-26,ry=H*.66;ctx.save();ctx.translate(rx,ry);ctx.strokeStyle='#5d6a95';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(0,0,18,6,clock*.0,0,6.2832);ctx.stroke();
+  ctx.fillStyle='#2a3358';ctx.fillRect(-6,-16,12,32);ctx.fillStyle='#3a4675';ctx.fillRect(-14,-4,28,8);
+  ctx.fillStyle=Math.sin(clock*4)>0?'#ff9a45':'#5a3a20';ctx.fillRect(-2,-19,4,3);ctx.restore();
+}
+
+function drawRock(s){
+  const n=rock.v.length;
+  if(s.ice){const cg=ctx.createRadialGradient(cx,cy,RR*.6,cx,cy,RR*2.1);cg.addColorStop(0,s.color+Math.round(40*s.ice).toString(16).padStart(2,'0'));cg.addColorStop(1,s.color+'00');ctx.fillStyle=cg;ctx.beginPath();ctx.arc(cx,cy,RR*2.1,0,6.2832);ctx.fill()}
+  ctx.beginPath();for(let i=0;i<=n;i++){const a=i/n*6.2832,[x,y]=rockPt(a,rock.v[i%n]);i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.closePath();
+  const g=ctx.createRadialGradient(cx-RR*.45,cy-RR*.5,RR*.1,cx,cy,RR*1.3*elong());g.addColorStop(0,s.rock[1]);g.addColorStop(1,s.rock[0]);ctx.fillStyle=g;ctx.fill();
+  ctx.save();ctx.clip();
+  for(const c of rock.cr){const[x,y]=rockPt(c.a,c.d),r=c.r*RR;
+    ctx.fillStyle='rgba(0,0,0,.28)';ctx.beginPath();ctx.arc(x,y,r,0,6.2832);ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.12)';ctx.lineWidth=Math.max(1,r*.15);ctx.beginPath();ctx.arc(x+r*.08,y+r*.08,r*.9,2.6,5.6);ctx.stroke()}
+  const dmg=1-Math.max(0,S.mass/S.massMax),nc=Math.floor(dmg*8);
+  ctx.strokeStyle=s.color;ctx.globalAlpha=.6;ctx.lineWidth=1.4;
+  for(let k=0;k<Math.min(nc,rock.ck.length);k++){ctx.beginPath();const seg=rock.ck[k];let[x,y]=rockPt(seg[0].a,.05);ctx.moveTo(x,y);for(const p of seg){[x,y]=rockPt(p.a,Math.min(p.d,.95));ctx.lineTo(x,y)}ctx.stroke()}
+  ctx.globalAlpha=1;
+  for(const q of rock.gl){const[x,y]=rockPt(q.a,q.d),tw=.4+.6*Math.abs(Math.sin(clock*1.6+q.p));ctx.fillStyle=s.color;ctx.globalAlpha=tw*.85;ctx.fillRect(x-1,y-1,2.2,2.2)}
+  ctx.globalAlpha=1;
+  if(s.metal){const sp=ctx.createRadialGradient(cx-RR*.35,cy-RR*.4,0,cx-RR*.35,cy-RR*.4,RR*.5);sp.addColorStop(0,'rgba(255,255,255,.35)');sp.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=sp;ctx.fillRect(cx-RR*2,cy-RR*2,RR*4,RR*4)}
+  const shade=ctx.createLinearGradient(cx-RR,cy-RR,cx+RR,cy+RR);shade.addColorStop(0,'rgba(255,255,255,.08)');shade.addColorStop(.55,'rgba(0,0,0,0)');shade.addColorStop(1,'rgba(0,0,0,.6)');ctx.fillStyle=shade;ctx.fillRect(cx-RR*3,cy-RR*3,RR*6,RR*6);
+  ctx.restore();
+  if(vein){const[x,y]=veinPos(),p=.6+.4*Math.sin(clock*7),fade=Math.min(1,vein.t/2);
+    const vg=ctx.createRadialGradient(x,y,0,x,y,22);vg.addColorStop(0,`rgba(255,226,120,${.95*fade})`);vg.addColorStop(1,'rgba(255,200,80,0)');ctx.fillStyle=vg;ctx.beginPath();ctx.arc(x,y,22,0,6.2832);ctx.fill();
+    ctx.strokeStyle=`rgba(255,210,94,${p*fade})`;ctx.lineWidth=1.5;for(let i=0;i<6;i++){const a=i*1.047+clock;ctx.beginPath();ctx.moveTo(x+Math.cos(a)*8,y+Math.sin(a)*8);ctx.lineTo(x+Math.cos(a)*(14+4*p),y+Math.sin(a)*(14+4*p));ctx.stroke()}}
+}
+
+function beam(x1,y1,x2,y2,col,w){ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()}
+function surfacePoint(ang){const la=ang-rot,a=Math.atan2(elong()*Math.sin(la),Math.cos(la));return rockPt(a,surfAt(a)*.98)}
+function drawFleet(){
+  const list=spriteList(),rx=W-26,ry=H*.66;
+  for(const sp of list){const t=sp.t,k=sp.k;
+    if(t===0||t===1||t===3||t===7){const ring=[1.35,1.45,1.75,1.6][[0,1,3,7].indexOf(t)]+sp.ring*.25,a=clock*sp.sp*(k%2?1:-1)+sp.o;
+      const x=cx+Math.cos(a)*RR*ring*elong()*.9,y=cy+Math.sin(a)*RR*ring*.62;
+      if(t===1&&Math.sin(clock*3+k)>-.2){const[tx,ty]=surfacePoint(Math.atan2(y-cy,x-cx));beam(x,y,tx,ty,'rgba(255,154,69,.75)',1.2);ctx.fillStyle='rgba(255,210,150,.9)';ctx.beginPath();ctx.arc(tx,ty,2,0,6.2832);ctx.fill()}
+      if(t===0){ctx.fillStyle='rgba(255,154,69,.5)';ctx.fillRect(x-1,y-1,2,2);ctx.fillStyle='#dfe4f7';ctx.beginPath();ctx.arc(x,y,1.7,0,6.2832);ctx.fill()}
+      else if(t===1){ctx.fillStyle='#dfe4f7';ctx.beginPath();ctx.moveTo(x,y-3.5);ctx.lineTo(x+2.5,y);ctx.lineTo(x,y+3.5);ctx.lineTo(x-2.5,y);ctx.fill()}
+      else if(t===3){const h=a+(k%2?1.57:-1.57);ctx.save();ctx.translate(x,y);ctx.rotate(h);ctx.fillStyle='#b9c2e6';ctx.fillRect(-7,-2.5,14,5);ctx.fillStyle='#ff9a45';ctx.fillRect(-9,-1,2,2);ctx.restore()}
+      else{ctx.save();ctx.translate(x,y);ctx.rotate(clock*.5);ctx.strokeStyle='#c8d0f0';ctx.lineWidth=1.4;ctx.beginPath();for(let i=0;i<6;i++){const b=i*1.047;ctx[i?'lineTo':'moveTo'](Math.cos(b)*5,Math.sin(b)*5)}ctx.closePath();ctx.stroke();ctx.restore();
+        if(Math.sin(clock*2+k)>.95)parts.push({x,y,vx:(Math.random()-.5)*40,vy:(Math.random()-.5)*40,t:0,life:.8,c:'#dfe4f7',r:1.2})}
+    }else if(t===2){const ph=((clock*.18+k*.29+sp.o)%1),out=ph<.5,f=out?ph*2:(1-ph)*2,ang=sp.o,[sx,sy]=surfacePoint(ang+rot*0);
+      const x=sx+(rx-sx)*f,y=sy+(ry-sy)*f-Math.sin(f*3.14)*H*.08;ctx.fillStyle='#9aa6d6';ctx.fillRect(x-3,y-2,6,4);if(out){ctx.fillStyle=sec().color;ctx.fillRect(x+3,y-1.5,3,3)}}
+    else if(t===4||t===5){const ang=sp.o+rot,[sx,sy]=surfacePoint(ang),ox=Math.cos(ang),oy=Math.sin(ang);
+      if(t===4){ctx.strokeStyle='#a9b3d9';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(sx+ox*14,sy+oy*14);ctx.stroke();
+        const p=.5+.5*Math.sin(clock*4+k);ctx.fillStyle=`rgba(255,120,60,${.4+.5*p})`;ctx.beginPath();ctx.arc(sx,sy,3+p*2,0,6.2832);ctx.fill()}
+      else{const p=.5+.5*Math.sin(clock*6+k*2);const hg=ctx.createRadialGradient(sx,sy,0,sx,sy,10+p*5);hg.addColorStop(0,'rgba(255,250,230,.95)');hg.addColorStop(.4,'rgba(255,170,80,.6)');hg.addColorStop(1,'rgba(255,120,40,0)');ctx.fillStyle=hg;ctx.beginPath();ctx.arc(sx,sy,15,0,6.2832);ctx.fill()}}
+    else if(t===6){const n=8;ctx.strokeStyle='rgba(160,175,230,.35)';ctx.lineWidth=1;ctx.beginPath();const pts=[];for(let i=0;i<n;i++){const a=i/n*6.2832+clock*.05;pts.push([cx+Math.cos(a)*RR*1.95*Math.min(1.4,elong()),cy+Math.sin(a)*RR*1.15])}
+      pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.stroke();ctx.fillStyle='#c8d0f0';for(const p of pts){ctx.beginPath();ctx.arc(p[0],p[1],2.2,0,6.2832);ctx.fill()}}
+    else if(t===8){const a=clock*.12+sp.o,x=cx+Math.cos(a)*RR*2.1,y=cy+Math.sin(a)*RR*.9;ctx.strokeStyle='#d7dcf5';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x-8,y);ctx.lineTo(x+8,y);ctx.stroke();
+      if(((clock+k*1.7)%4)<.6){const[tx,ty]=surfacePoint(Math.atan2(y-cy,x-cx));beam(x,y,tx,ty,'rgba(200,182,255,.9)',2);beam(x,y,tx,ty,'rgba(255,255,255,.6)',.8)}}
+    else if(t===9){for(const sgn of[-1,1]){const x=cx+sgn*RR*2.05,y=cy+Math.sin(clock*.6)*6*sgn;const g=ctx.createRadialGradient(x-2,y-2,1,x,y,9);g.addColorStop(0,'#c9cfe8');g.addColorStop(1,'#39406a');ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,8,0,6.2832);ctx.fill();
+      ctx.setLineDash([3,4]);ctx.lineDashOffset=-clock*20;beam(x-sgn*8,y,cx+sgn*RR*.9,cy,'rgba(255,154,69,.5)',1.2);ctx.setLineDash([])}}
+    else if(t===10){const x=W*.5+Math.sin(clock*.2)*W*.12,y=H*.13;ctx.fillStyle='#39406a';ctx.beginPath();ctx.moveTo(x-34,y-6);ctx.lineTo(x+20,y-6);ctx.lineTo(x+34,y);ctx.lineTo(x+20,y+6);ctx.lineTo(x-34,y+6);ctx.lineTo(x-28,y);ctx.closePath();ctx.fill();
+      for(let i=0;i<4;i++){ctx.fillStyle=Math.sin(clock*5+i)>0?'#ff7b8a':'#5a2a33';ctx.fillRect(x-24+i*10,y-1,2,2)}
+      if((clock%7)<.8){beam(x,y+6,cx,cy-RR*.6,'rgba(255,123,138,.85)',3);beam(x,y+6,cx,cy-RR*.6,'rgba(255,255,255,.7)',1)}}
+  }
+}
+
+function drawStream(dt,s){
+  const r=rate();if(r>0&&!reduce){const n=Math.min(3,Math.log10(r+1)*.6);if(Math.random()<n*dt*6){const a=Math.random()*6.28,[x,y]=rockPt(a,.95);streams.push({x,y,t:0})}}
+  const rx=W-26,ry=H*.66;
+  for(let i=streams.length-1;i>=0;i--){const p=streams[i];p.t+=dt*.5;if(p.t>=1){streams.splice(i,1);continue}
+    const x=p.x+(rx-p.x)*p.t,y=p.y+(ry-p.y)*p.t-Math.sin(p.t*3.14)*20;ctx.fillStyle=s.color;ctx.globalAlpha=.7*(1-p.t*.5);ctx.fillRect(x-1,y-1,2.4,2.4)}
+  ctx.globalAlpha=1;
+  if(s.ice&&!reduce&&Math.random()<s.ice*dt*20){const a=Math.random()*6.28,[x,y]=rockPt(a,.9);parts.push({x,y,vx:20+Math.random()*25,vy:12+Math.random()*20,t:0,life:2.2,c:s.color,r:1.4})}
+}
+
+function draw(ts){
+  const dt=Math.min(.05,(ts-lastTs)/1000||0);lastTs=ts;clock+=dt;
+  const s=sec(),m=Math.min(W,H);
+  rockIn=Math.min(1,rockIn+dt*2.2);const ease=1+2.7*Math.pow(rockIn-1,3)+1.7*Math.pow(rockIn-1,2);
+  cx=W/2;cy=H*.5;RR=m*.25/Math.sqrt(elong())*(1+pulse*.035)*Math.max(0,ease);
+  pulse=Math.max(0,pulse-dt*6);if(!reduce)rot+=dt*.05;
+  ctx.save();
+  if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake=Math.max(0,shake-dt*30)}
+  drawBackdrop(s,dt);
+  drawStream(dt,s);
+  if(RR>1)drawRock(s);
+  drawFleet();
+  for(let i=rings.length-1;i>=0;i--){const r=rings[i];r.t+=dt;if(r.t>.9){rings.splice(i,1);continue}ctx.strokeStyle=s.color;ctx.globalAlpha=1-r.t/.9;ctx.lineWidth=3*(1-r.t);ctx.beginPath();ctx.arc(cx,cy,m*.1+r.t*m*.6,0,6.2832);ctx.stroke()}
+  ctx.globalAlpha=1;
+  for(let i=shards.length-1;i>=0;i--){const p=shards[i];p.t+=dt;if(p.t>1.5){shards.splice(i,1);continue}
+    p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=p.vr*dt;ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.r);ctx.globalAlpha=1-p.t/1.5;ctx.fillStyle=p.c;ctx.beginPath();p.pts.forEach((q,j)=>j?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.closePath();ctx.fill();ctx.restore()}
+  ctx.globalAlpha=1;
+  for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.t+=dt;if(p.t>p.life){parts.splice(i,1);continue}
+    p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.97;p.vy*=.97;ctx.globalAlpha=Math.max(0,1-p.t/p.life);ctx.fillStyle=p.c;ctx.fillRect(p.x,p.y,p.r,p.r)}
+  if(parts.length>600)parts.splice(0,parts.length-600);
+  ctx.globalAlpha=1;
+  ctx.font='600 13px "IBM Plex Mono", ui-monospace, monospace';ctx.textAlign='center';
+  for(let i=floats.length-1;i>=0;i--){const f=floats[i];f.t+=dt;if(f.t>1){floats.splice(i,1);continue}
+    ctx.globalAlpha=1-f.t;ctx.fillStyle=f.gold?'#ffd25e':'#ffd2a8';ctx.fillText(f.txt,f.x,f.y-f.t*40)}
+  ctx.globalAlpha=1;
+  if(comet){comet.x+=comet.vx*dt;comet.y+=comet.vy*dt;
+    if(comet.x<-80||comet.x>W+80)comet=null;else{
+      const len=80,ux=-Math.sign(comet.vx),ex=comet.x+ux*len,ey=comet.y-comet.vy*len/Math.abs(comet.vx);
+      const tg=ctx.createLinearGradient(comet.x,comet.y,ex,ey);tg.addColorStop(0,'rgba(190,235,255,.9)');tg.addColorStop(1,'rgba(190,235,255,0)');
+      ctx.strokeStyle=tg;ctx.lineWidth=6;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(comet.x,comet.y);ctx.lineTo(ex,ey);ctx.stroke();ctx.lineCap='butt';
+      const hg=ctx.createRadialGradient(comet.x,comet.y,0,comet.x,comet.y,14);hg.addColorStop(0,'#ffffff');hg.addColorStop(1,'rgba(160,220,255,0)');ctx.fillStyle=hg;ctx.beginPath();ctx.arc(comet.x,comet.y,14,0,6.2832);ctx.fill();
+      ctx.strokeStyle='rgba(255,154,69,'+(.5+.5*Math.sin(clock*8))+')';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(comet.x,comet.y,20,0,6.2832);ctx.stroke()}}
+  ctx.restore();
+  requestAnimationFrame(draw);
+}
+
+field.addEventListener('pointerdown',e=>{const r=field.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  if(comet&&Math.hypot(x-comet.x,y-comet.y)<34){catchComet();return}
+  tap(x,y);ui()});
+field.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();if(e.repeat)return;
+  if(comet){catchComet();return}
+  if(vein){const[x,y]=veinPos();tap(x,y);ui();return}
+  const a=Math.random()*6.3;tap(W/2+Math.cos(a)*Math.min(W,H)*.2,H/2+Math.sin(a)*Math.min(W,H)*.2);ui()}});
+
+/* ================= loop ================= */
+let tick=0;
+function loop(){const now=Date.now();const dt=(now-S.last)/1000;S.last=now;
+  if(dt>30)away(dt);else if(dt>0)step(dt);
+  if(++tick%2===0)ui();
+  if(tick%10===0)checkAch();
+  if(now-lastSave>5000)save();
+  if(cloud&&now-lastCloud>30000)cloudSave()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){save();cloudSave()}else loop()});
+window.addEventListener('pagehide',save);
+
+function start(data){
+  const snap=data&&data.S;
+  const local=snap?migrate(snap):load();
+  loadedSavedAt=(local&&local.savedAt)||0;
+  S=normalize(local);
+  rock=makeRock(S.seed);
+  $('hint').textContent='Loading your save…';$('hint').hidden=false;
+  build();
+  afterLoad();
+  initCloud();
+  if(!snap){const dt=(Date.now()-S.last)/1000;S.last=Date.now();if(dt>30)away(dt)}
+  ui(true);
+  setInterval(loop,100);
+  requestAnimationFrame(draw);
+}
+if(window.claude&&window.claude.hot&&window.claude.hot.snapshot)window.claude.hot.snapshot(()=>({S}));
+if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);else start((window.claude&&window.claude.hot&&window.claude.hot.data)||{});
+})();
+</script>
+<!-- game:end -->
+</body>
+</html>

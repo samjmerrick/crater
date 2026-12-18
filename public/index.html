@@ -278,7 +278,7 @@ h1{font-family:var(--display);font-weight:700;font-size:.95rem;letter-spacing:.0
         <div class="card"><h2>Achievements <small id="achCount">0</small></h2><p>Each one adds +1% to all output, for good.</p><div class="grid" id="achs"></div></div>
         <div class="card">
           <p><span id="saveTxt">Connecting to your save…</span> <span id="offTxt"></span></p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="signin" id="pbIn" hidden>Sign in with Google</button><button class="btn" data-act="signout" id="pbOut" hidden>Sign out</button><button class="btn danger" data-act="reset">Erase save</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="signin" id="pbIn" hidden>Sign in</button><button class="btn" data-act="signout" id="pbOut" hidden>Sign out</button><button class="btn danger" data-act="reset">Erase save</button></div>
         </div>
       </div>
     </section>
@@ -495,8 +495,12 @@ async function initCloud(){
     await attach(pbStore(c),timedOut);clearTimeout(timer);
   }catch(e){clearTimeout(timer);endSync();saveTxt(saveError(e));if(e&&e.code==='signed_out')showSignIn(true)}
 }
+/* The platform's kit (/kit/kit.js) signs in through Safari in a Home Screen app on iPhone, elsewhere with Google.
+   Loaded only when signing in, since the game also runs as an artifact; without it, Google as before. */
+let kitP=null;
+function kit(){return kitP||(kitP=new Promise(res=>{const s=document.createElement('script');s.src='/kit/kit.js';s.onload=()=>res(window.bee);s.onerror=()=>res(null);document.head.appendChild(s)}))}
 async function signIn(){
-  try{const c=await pbClient();await c.collection('users').authWithOAuth2({provider:'google'});await attach(pbStore(c),false);toast('Signed in. Your save now syncs to bee.')}
+  try{const [c,bee]=await Promise.all([pbClient(),kit()]);await (bee?bee.signIn(c):c.collection('users').authWithOAuth2({provider:'google'}));await attach(pbStore(c),false);toast('Signed in. Your save now syncs to bee.')}
   catch(e){saveTxt('Sign-in didn’t finish. Progress is still kept in this browser.');showSignIn(true)}
 }
 function signOut(){if(pb)pb.authStore.clear();cloud=null;showSignIn(true);saveTxt('Signed out. Progress is kept in this browser.')}

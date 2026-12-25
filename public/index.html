@@ -412,11 +412,14 @@ SECTORS.slice(1).forEach(s=>ACH.push({id:'claim-'+s.id,name:`Claim: ${s.name}`,d
 [[1,'Signed and sealed'],[10,'Reliable supplier'],[50,'Prime contractor']].forEach(([v,n])=>ACH.push({id:'job'+v,name:n,desc:`Fill ${v} contract${v>1?'s':''}.`,test:()=>S.jobsDone>=v}));
 [[1,'Snowball'],[25,'Comet chaser'],[100,'Halley’s heir']].forEach(([v,n])=>ACH.push({id:'comet'+v,name:n,desc:`Catch ${v} comet${v>1?'s':''}.`,test:()=>S.comets>=v}));
 
+/* Cloud saves are off unless the page is built with them: `CLOUD_SAVES=1 npm run build` changes this line. See the README. */
+const CLOUD_SAVES=false;
 const KEY='crater-v2', LEGACY=['belt-prospector-v2'], OLDKEY='belt-prospector-v1';
 const $=id=>document.getElementById(id);
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let cloud=null, cloudBusy=false, cloudDirty=false, lastCloud=Date.now(), syncing=true, loadedSavedAt=0;
+let cloud=null, cloudBusy=false, cloudDirty=false, lastCloud=Date.now(), syncing=true;
+let lastRaw=null, parked=false, played=0, follow=false, quiet=0, known=0, sent=0, connecting=false, retryAt=0, saveMsg='';
 let S, rock, parts=[], floats=[], shards=[], rings=[], streams=[], comet=null, vein=null, nextComet=40, nextVein=30, autoAcc=0, pulse=0, shake=0, rockIn=1, lastSave=0, mode='1', tab='fleet', warpArm=0, resetArm=0, keys={}, achN=0, sprites=[], spriteKey='';
 
 /* ================= numbers ================= */
@@ -446,74 +449,146 @@ function normalize(o){const s=Object.assign(fresh(),o||{});
   if(!SEC[s.sector])s.sector='c';if(!Array.isArray(s.offers))s.offers=[];return s}
 function readKey(k){try{const t=localStorage.getItem(k);return t?JSON.parse(t):null}catch(e){return null}}
 function load(){return readKey(KEY)||LEGACY.map(readKey).find(Boolean)||migrate(readKey(OLDKEY))}
-function save(){lastSave=Date.now();S.savedAt=lastSave;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+/* Several tabs share one browser save, and the one in use owns it. A tab that finds a save it didn't write stops saving
+   (parked), and carries on from that save when someone comes back to it. */
+function rawSave(){try{return localStorage.getItem(KEY)}catch(e){return null}}
+function otherTab(){const t=rawSave();return t!==null&&t!==lastRaw}
+function park(){parked=true;showSave()}
+function takeOver(){
+  if(!parked&&!otherTab())return;
+  parked=false;lastRaw=rawSave();const o=readKey(KEY);if(o){played=o.savedAt||0;adopt(o)}
+  if(cloud&&cloud.user&&cloud.user!==owner())cloud=null;
+  showSave();if(!cloud&&canSync())connect()}
+function save(){lastSave=Date.now();if(parked||otherTab()){park();return}
+  S.savedAt=lastSave;try{const t=JSON.stringify(S);localStorage.setItem(KEY,t);lastRaw=t}catch(e){}}
 
 /* ================= account save ================= */
-function saveTxt(t){const el=$('saveTxt');if(el)el.textContent=t}
+function showSave(){const el=$('saveTxt');if(el)el.textContent=parked?'Crater is open in another tab, which is keeping your progress. Tap here to carry on in this one.':saveMsg}
+function saveTxt(t){saveMsg=t;showSave()}
 function endSync(){syncing=false;const h=$('hint');h.textContent='Tap the rock to mine';h.hidden=S.taps>4||S.life>0}
 function adopt(st){S=normalize(migrate(st));rock=makeRock(S.seed);const dt=(Date.now()-S.last)/1000;S.last=Date.now();if(dt>30)away(dt);afterLoad();save();ui(true)}
-/* Two save backends: the claude.ai artifact's private db, or the bee app's API (same page, served from apps.samjmerrick.com). */
+/* Whose progress the browser save is: a person's id once they have signed in here, else nobody's. When someone else signs
+   in, it is put aside under its owner's id and comes back when they do. */
+const OWNER='crater-owner';
+function owner(){try{return localStorage.getItem(OWNER)||''}catch(e){return''}}
+function setOwner(id){try{if(id)localStorage.setItem(OWNER,id);else localStorage.removeItem(OWNER)}catch(e){}}
+function put(name,st){try{localStorage.setItem(KEY+':'+name,JSON.stringify(st));return true}catch(e){return false}}
+const score=o=>{const s=migrate(o);return s?(s.life||0)+(s.lifeTaps||0)*1e-6:0};
+/* A copy that loses to a newer one but was further along stays in the browser, in case it is wanted. */
+function keep(id,loser,winner){if(score(loser)>score(winner)&&score(loser)>score(readKey(KEY+':replaced:'+id)))put('replaced:'+id,loser)}
+/* Two save backends: the claude.ai artifact's private db, or PocketBase on the same origin (only when built with cloud saves). */
+const isArtifact=()=>!!(window.claude&&typeof window.claude.use==='function');
+const canSync=()=>CLOUD_SAVES||isArtifact();
 async function artifactStore(){
   const db=await claude.use('db');const user=db&&await claude.use('user');const id=user&&await user.id();
   if(!db||!id)throw{code:'no_identity'};
   const ref=db.doc('data/users/'+id+'/save');
   return{label:'your Claude account',get:async()=>{const s=await ref.get();return s.exists?JSON.parse(JSON.stringify(s.data())):null},set:b=>ref.set(b)}}
-/* On bee (apps.samjmerrick.com/crater/): PocketBase on the same origin, Google sign-in, one crater_saves record per person.
-   Local-first: signed out, the game saves in this browser only. The SDK is vendored and only loaded on bee. */
+/* PocketBase: one crater_saves record per person. The sign-in is a cookie that this page can't read, so the SDK gets an
+   empty store of its own: its default one would send a token left in localStorage by an older version or another game. */
 let pb=null;
-async function pbClient(){if(!pb){const m=await import('./vendor/pocketbase.es.mjs');pb=new m.default('/')}return pb}
-async function pbAvailable(){try{const r=await fetch('/api/health',{cache:'no-store'});return r.ok}catch(e){return false}}
-function pbStore(c){
+async function pbClient(){if(!pb){const m=await import('./vendor/pocketbase.es.mjs');pb=new m.default('/',new m.BaseAuthStore());pb.autoCancellation(false)}return pb}
+function pbStore(c,me){
   const col=c.collection('crater_saves');let recId=null;
-  const who=()=>c.authStore.record&&(c.authStore.record.email||c.authStore.record.id);
-  const wrap=e=>(e&&(e.status===401||e.status===403))?{code:'signed_out'}:(e&&e.status===400)?{code:'invalid_argument'}:{code:'unavailable'};
-  return{label:`your bee account (${who()})`,pb:true,
-    get:async()=>{try{const l=await col.getFullList();const r=l[0];if(!r)return null;recId=r.id;return{savedAt:r.savedAt,state:r.state}}catch(e){throw wrap(e)}},
-    set:async b=>{const body={savedAt:b.savedAt,version:b.v,state:b.state};
-      try{if(recId){await col.update(recId,body);return}
-        try{const r=await col.create(Object.assign({user:c.authStore.record.id},body));recId=r.id}
-        catch(e){const l=await col.getFullList();if(!l[0])throw e;recId=l[0].id;await col.update(recId,body)}}
-      catch(e){throw wrap(e)}}}}
-function showSignIn(on){const i=$('pbIn'),o=$('pbOut');if(i)i.hidden=!on;if(o)o.hidden=on||!(cloud&&cloud.pb)}
+  const wrap=e=>({code:{401:'signed_out',400:'invalid_argument',403:'invalid_argument',404:'changed'}[e&&e.status]||'unavailable'});
+  /* Always ask for this person's record by id: the cookie may have become someone else's meanwhile. */
+  const find=async fields=>{const l=await col.getFullList({filter:c.filter('user={:id}',{id:me.id}),fields});recId=l[0]?l[0].id:null;return l[0]||null};
+  const tidy=f=>async(...a)=>{try{return await f(...a)}catch(e){throw wrap(e)}};
+  return{label:`your account (${me.email||me.name||me.id})`,user:me.id,
+    get:tidy(async()=>{const r=await find('id,savedAt,state');return r&&{savedAt:r.savedAt,state:r.state}}),
+    peek:tidy(async()=>{const r=await find('id,savedAt');return r?r.savedAt:0}),
+    set:tidy(async b=>{const body={savedAt:b.savedAt,version:b.v,state:b.state};
+      if(recId){await col.update(recId,body);return}
+      try{const r=await col.create(Object.assign({user:me.id},body));recId=r.id}
+      catch(e){if(!(await find('id')))throw e;await col.update(recId,body)}})}}
+function showSignIn(on){const i=$('pbIn'),o=$('pbOut');if(i)i.hidden=!on;if(o)o.hidden=on||!(cloud&&cloud.user)}
 function saveError(e){return e&&e.code==='no_identity'?'Sign in to Claude to save to your account. For now, progress is kept in this browser only.'
   :e&&e.code==='signed_out'?'You’ve been signed out. Sign in again to keep syncing; until then progress is kept in this browser.'
   :'Your account save couldn’t be loaded, so progress is kept in this browser only.'}
-async function attach(store,timedOut){
-  const d=await store.get();
-  if(d&&d.state&&(d.savedAt||0)>(S.savedAt||loadedSavedAt||0)){adopt(d.state);if(timedOut)toast('Your account save was restored.')}
+/* Choose between the browser's copy and the account's. `mark` is when the browser's was last played, read before asking the
+   server: the running game stamps its own copy as new every few seconds. */
+async function attach(store,mark,timedOut){
+  const d=await store.get(), theirs=d&&d.state;
+  if(parked||otherTab()){park();endSync();return}
+  const id=store.user, was=id&&owner();
+  let take=null, note='';
+  if(id&&was&&was!==id){
+    const aside=readKey(KEY+':'+id);
+    if(!put(was,Object.assign({},S,{savedAt:mark})))throw{code:'unavailable'};
+    take=theirs&&!(aside&&(aside.savedAt||0)>(d.savedAt||0))?theirs:aside||fresh();
+    if(theirs&&aside)keep(id,take===theirs?aside:theirs,take);
+    note='The save in this browser is another player’s, so it’s been put aside for them.'
+  }else if(id&&!was&&theirs){
+    /* Progress made before signing in has no owner and always looks newer, so the copy that is further along wins. */
+    if(score(S)>score(theirs)){keep(id,theirs,fresh());note='Signed in. Your progress in this browser was further along, so your account now has it.'}
+    else{if(score(S)>0)put('before-sign-in',S);take=theirs}
+  }else if(theirs&&(d.savedAt||0)>mark){if(id)keep(id,S,theirs);take=theirs;if(timedOut())note='Your account save was restored.'}
+  else if(id&&theirs)keep(id,theirs,S);
+  if(id)setOwner(id);
+  if(take)adopt(take);
+  if(note)toast(note);
+  known=(d&&d.savedAt)||0;sent=0;follow=false;
   cloud=store;endSync();saveTxt(`Progress saves to ${store.label}, privately.`);showSignIn(false);
-  if(!d||S.migrated||(d.savedAt||0)<(S.savedAt||0))cloudSave();
+  if(id&&take&&take===theirs){if(played===mark)startFollowing(known)}
+  else if(id||!d||S.migrated||(d.savedAt||0)<(S.savedAt||0))cloudSave();
 }
-async function initCloud(){
-  let timedOut=false;
+async function connect(){
+  if(cloud||connecting)return;
+  if(!canSync()){endSync();saveTxt('Progress is kept in this browser.');return}
+  connecting=true;retryAt=0;const mark=played;let timedOut=false;
   const timer=setTimeout(()=>{timedOut=true;endSync();saveTxt('Your account save can’t be reached yet, so progress is kept in this browser for now.')},10000);
   try{
-    if(window.claude&&typeof window.claude.use==='function'){await attach(await artifactStore(),timedOut);clearTimeout(timer);return}
-    if(!(await pbAvailable())){clearTimeout(timer);endSync();saveTxt('Progress is kept in this browser.');return}
-    const c=await pbClient();
-    if(!c.authStore.isValid){clearTimeout(timer);endSync();saveTxt('Progress is kept in this browser. Sign in to keep it on bee and play on other devices.');showSignIn(true);return}
-    await attach(pbStore(c),timedOut);clearTimeout(timer);
-  }catch(e){clearTimeout(timer);endSync();saveTxt(saveError(e));if(e&&e.code==='signed_out')showSignIn(true)}
+    if(isArtifact())await attach(await artifactStore(),mark,()=>timedOut);
+    else{
+      const me=await(await import('./vendor/session/browser.js')).who();
+      if(!me){endSync();saveTxt('Progress is kept in this browser. Sign in to keep it in your account and play on other devices.');showSignIn(true)}
+      else if(me.offline)throw{code:'unavailable'};
+      else await attach(pbStore(await pbClient(),me),mark,()=>timedOut)}
+  }catch(e){endSync();saveTxt(saveError(e));if(e&&e.code==='signed_out')showSignIn(true);else if(CLOUD_SAVES&&!isArtifact())retryAt=Date.now()+30000}
+  finally{clearTimeout(timer);connecting=false}
 }
-/* The platform's kit (/kit/kit.js) signs in through Safari in a Home Screen app on iPhone, elsewhere with Google.
-   Loaded only when signing in, since the game also runs as an artifact; without it, Google as before. */
-let kitP=null;
-function kit(){return kitP||(kitP=new Promise(res=>{const s=document.createElement('script');s.src='/kit/kit.js';s.onload=()=>res(window.bee);s.onerror=()=>res(null);document.head.appendChild(s)}))}
-async function signIn(){
-  try{const [c,bee]=await Promise.all([pbClient(),kit()]);await (bee?bee.signIn(c):c.collection('users').authWithOAuth2({provider:'google'}));await attach(pbStore(c),false);toast('Signed in. Your save now syncs to bee.')}
-  catch(e){saveTxt('Sign-in didn’t finish. Progress is still kept in this browser.');showSignIn(true)}
-}
-function signOut(){if(pb)pb.authStore.clear();cloud=null;showSignIn(true);saveTxt('Signed out. Progress is kept in this browser.')}
+async function signIn(){save();(await import('./vendor/session/browser.js')).goToSignIn()}
+/* Signing out stays in the game, so it doesn't use session's signOut(), which leaves for the sign-in page. */
+async function signOut(){
+  await cloudSave();
+  try{const r=await fetch('/auth/sign-out',{method:'POST'});if(!r.ok)throw r}catch(e){toast('Signing out didn’t work. Try again.');return}
+  cloud=null;await connect()}
+/* Several devices share one account save too. Before writing, look whether another one has saved since. If it has, and
+   nobody has played here after that, carry on from its save and leave the writing to it (follow) until someone plays here
+   or it goes quiet. */
+function startFollowing(at){follow=true;quiet=0;played=at}
+async function mayWrite(to,mark){
+  const still=()=>cloud===to&&!parked&&!otherTab();
+  const at=await to.peek();if(!still())return false;
+  if(at===known||(sent&&at===sent)){known=at;if(follow&&++quiet<3)return false;follow=false;return true}
+  const d=await to.get();if(!still())return false;
+  if(!d||!d.state)throw{code:'changed'};
+  known=d.savedAt;
+  if(known<=mark){keep(to.user,d.state,S);follow=false;return true}
+  keep(to.user,S,d.state);adopt(d.state);
+  if(played!==mark)return true;
+  startFollowing(known);return false}
 async function cloudSave(){
-  if(!cloud)return;if(cloudBusy){cloudDirty=true;return}
-  cloudBusy=true;lastCloud=Date.now();S.savedAt=lastCloud;
-  try{await cloud.set({v:2,savedAt:S.savedAt,state:JSON.parse(JSON.stringify(S))});saveTxt(`Progress saves to ${cloud.label}, privately. Last saved `+new Date(S.savedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'.')}
-  catch(e){if(e&&e.code==='invalid_argument'){cloud=null;saveTxt('This save couldn’t be stored on your account, so progress is kept in this browser only.')}
+  if(!cloud||parked)return;if(cloudBusy){cloudDirty=true;return}
+  save();if(parked)return;
+  /* A page being hidden may have time for one request only. */
+  const to=cloud, mark=played, hurry=document.hidden&&!follow&&Date.now()-lastCloud<60000;
+  cloudBusy=true;lastCloud=Date.now();
+  try{
+    if(to.peek&&!hurry&&!(await mayWrite(to,mark)))return;
+    const body={v:2,savedAt:S.savedAt,state:JSON.parse(JSON.stringify(S))};
+    sent=body.savedAt;await to.set(body);known=body.savedAt;
+    if(cloud===to)saveTxt(`Progress saves to ${to.label}, privately. Last saved `+new Date(known).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'.')}
+  catch(e){if(cloud!==to);
+    else if(e&&e.code==='invalid_argument'){cloud=null;showSignIn(false);saveTxt('This save couldn’t be stored on your account, so progress is kept in this browser only.')}
     else if(e&&e.code==='signed_out'){cloud=null;saveTxt(saveError(e));showSignIn(true)}
-    else saveTxt('Couldn’t reach your account save. Retrying shortly.')}
+    else if(e&&e.code==='changed'){cloud=null;retryAt=Date.now()}
+    else saveTxt('Couldn’t reach your account save. Retrying shortly. Until then progress is kept in this browser.')}
   finally{cloudBusy=false;if(cloudDirty){cloudDirty=false;setTimeout(cloudSave,2000)}}
 }
 function cloudSoon(){lastCloud=Math.min(lastCloud,Date.now()-28000)}
+/* Someone is playing here. After a pause, look for a newer save first: this device may have been asleep. */
+function onInput(){if(parked)takeOver();if(cloud&&cloud.peek&&(follow||Date.now()-lastCloud>45000)){cloudSave();follow=false}played=Date.now()}
 
 /* ================= economy ================= */
 const sec=()=>SEC[S.sector];
@@ -625,7 +700,9 @@ function warp(){const g=warpGain();if(!g)return;
   const keep=Object.assign({},S,{dmTotal:S.dmTotal+g,dmFree:S.dmFree+g,warps:S.warps+1});
   S=fresh(keep);rock=makeRock(S.seed);rockIn=0;warpArm=0;comet=null;vein=null;save();cloudSave();toast(`Jumped. +${g} dark matter. All output now +${S.dmTotal}%.`,'dm');ui(true)}
 function reset(){if(Date.now()>resetArm){resetArm=Date.now()+4000;ui();return}
-  S=fresh();rock=makeRock(S.seed);resetArm=0;comet=null;vein=null;achN=0;$('hint').hidden=false;save();cloudSave();toast('Save erased. New claim filed.');ui(true)}
+  S=fresh();rock=makeRock(S.seed);resetArm=0;comet=null;vein=null;achN=0;$('hint').hidden=false;
+  if(!$('pbIn').hidden)setOwner(''); /* signed out: the new game is nobody's yet, and must not replace the last person's */
+  save();cloudSave();toast('Save erased. New claim filed.');ui(true)}
 function checkAch(){let n=0,got=[];for(const a of ACH){if(!S.ach[a.id]&&a.test()){S.ach[a.id]=1;got.push(a)}if(S.ach[a.id])n++}
   achN=n;if(got.length){toast(got.length>1?`${got.length} achievements unlocked. +${got.length}% output.`:`Achievement: ${got[0].name}. +1% output.`,'gold');cloudSoon()}}
 function afterLoad(){achN=ACH.filter(a=>S.ach[a.id]).length;if(S.migrated){delete S.migrated;setTimeout(()=>toast(`Rebalanced. Your old save carried over as ${S.dmTotal} dark matter to spend in the lab.`,'dm'),900)}}
@@ -989,20 +1066,27 @@ function loop(){const now=Date.now();const dt=(now-S.last)/1000;S.last=now;
   if(++tick%2===0)ui();
   if(tick%10===0)checkAch();
   if(now-lastSave>5000)save();
-  if(cloud&&now-lastCloud>30000)cloudSave()}
-document.addEventListener('visibilitychange',()=>{if(document.hidden){save();cloudSave()}else loop()});
+  if(cloud&&now-lastCloud>30000)cloudSave();
+  if(retryAt&&now>=retryAt)connect()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){save();cloudSave();return}
+  takeOver();loop();if(cloud){if(cloud.peek)cloudSave()}else if(CLOUD_SAVES)connect()});
 window.addEventListener('pagehide',save);
+window.addEventListener('blur',save);
+window.addEventListener('focus',takeOver);
+window.addEventListener('storage',e=>{if(e.key===KEY&&otherTab())park()});
+for(const t of['pointerdown','keydown'])window.addEventListener(t,onInput,true);
 
 function start(data){
   const snap=data&&data.S;
+  lastRaw=rawSave();
   const local=snap?migrate(snap):load();
-  loadedSavedAt=(local&&local.savedAt)||0;
+  played=(local&&local.savedAt)||0;
   S=normalize(local);
   rock=makeRock(S.seed);
   $('hint').textContent='Loading your save…';$('hint').hidden=false;
   build();
   afterLoad();
-  initCloud();
+  connect();
   if(!snap){const dt=(Date.now()-S.last)/1000;S.last=Date.now();if(dt>30)away(dt)}
   ui(true);
   setInterval(loop,100);

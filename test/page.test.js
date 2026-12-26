@@ -20,10 +20,18 @@ test("artifact markers wrap the whole game", () => {
   assert.match(m[1], /<\/script>$/);
 });
 
-test("uses relative URLs for its own files and same-origin PocketBase", () => {
-  assert.ok(html.includes("import('./vendor/pocketbase.es.mjs')"));
-  assert.ok(existsSync(new URL("../public/vendor/pocketbase.es.mjs", import.meta.url)));
-  assert.ok(!/(src|href)="\/(?!\/)/.test(html), "no root-relative src/href: the app lives under /crater/");
+test("uses relative URLs for its own files", () => {
+  const imports = [...html.matchAll(/import\('([^']+)'\)/g)].map((m) => m[1]);
+  assert.ok(imports.length);
+  for (const path of imports) {
+    assert.match(path, /^\.\//);
+    assert.ok(existsSync(new URL(`../public/${path}`, import.meta.url)), path);
+  }
+  assert.ok(!/(src|href)="\/(?!\/)/.test(html), "no root-relative src/href: the game may be in any folder");
+});
+
+test("cloud saves are off in the page as it stands", () => {
+  assert.equal(html.split("const CLOUD_SAVES=false;").length, 2);
 });
 
 test("the collection name matches the migration", () => {
